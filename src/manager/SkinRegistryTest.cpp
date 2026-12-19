@@ -26,7 +26,7 @@ int main() {
 
     // ScanSkinsDirectory: finds Clock and CPU, skips Empty, sorted by name.
     {
-        auto entries = ScanSkinsDirectory(root.wstring());
+        auto entries = ScanSkinsDirectory(root.wstring()).value();
         assert(entries.size() == 2);
         assert(entries[0].name == L"CPU");
         assert(entries[0].iniPath == (root / "CPU" / "cpu.ini").wstring());
@@ -35,16 +35,19 @@ int main() {
         assert(!entries[0].enabled && !entries[0].loadFailed);
     }
 
-    // ScanSkinsDirectory on a nonexistent root: empty, no throw.
+    // ScanSkinsDirectory on a missing and invalid roots must differ from a valid empty scan.
     {
         auto entries = ScanSkinsDirectory((root / "does_not_exist").wstring());
-        assert(entries.empty());
+        assert(!entries);
+        assert(!ScanSkinsDirectory((root / "Clock" / "skin.ini").wstring()));
+        auto empty = ScanSkinsDirectory((root / "Empty").wstring());
+        assert(empty && empty->empty());
     }
 
     // MergeSkinsScan: preserves enabled state for a skin still present,
     // drops one that's gone, adds a new one disabled by default.
     {
-        std::vector<SkinEntry> existing = ScanSkinsDirectory(root.wstring());
+        std::vector<SkinEntry> existing = ScanSkinsDirectory(root.wstring()).value();
         existing[1].enabled = true; // Clock, per the sorted order above
 
         fs::remove_all(root / "CPU");
@@ -52,7 +55,7 @@ int main() {
         WriteFile(root / "RAM" / "skin.ini", "[Widget]\n");
 
         auto fresh = ScanSkinsDirectory(root.wstring());
-        MergeSkinsScan(existing, fresh);
+        MergeSkinsScan(existing, fresh.value());
 
         assert(existing.size() == 2); // Clock, RAM -- CPU dropped
         assert(existing[0].name == L"Clock");

@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -93,13 +94,14 @@ void SyncWidgetsToEntries() {
 
 void RefreshSkins() {
     auto fresh = ScanSkinsDirectory(g_skinsDir);
+    if (!fresh) return; // Keep the last complete snapshot and all live widgets.
 
     // Snapshot each known entry's old lastWriteTime before MergeSkinsScan
     // overwrites it in place, so a changed file can be detected below.
     std::map<std::wstring, FILETIME> oldTimes;
     for (const auto& e : g_entries) oldTimes[e.iniPath] = e.lastWriteTime;
 
-    MergeSkinsScan(g_entries, fresh);
+    MergeSkinsScan(g_entries, *fresh);
 
     for (auto& entry : g_entries) {
         auto it = oldTimes.find(entry.iniPath);
@@ -125,13 +127,17 @@ void ToggleSkin(size_t index) {
 
 }
 
-int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
-    g_skinsDir = (cmdLine && cmdLine[0] != L'\0') ? cmdLine : DefaultSkinsDir();
+int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 1;
+    g_skinsDir = argc > 1 && argv[1][0] ? argv[1] : DefaultSkinsDir();
+    LocalFree(argv);
     g_monitors = EnumerateMonitors();
 
     static ManagerWindow manager;
+    if (!manager.Create(L"Argos Manager", 400, 100, 320, 400)) return 1;
     g_manager = &manager;
-    manager.Create(L"Argos Manager", 400, 100, 320, 400);
     manager.onToggleRequested = [](size_t index) { ToggleSkin(index); };
     manager.onRefreshRequested = []() { RefreshSkins(); };
 

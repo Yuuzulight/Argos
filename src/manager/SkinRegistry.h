@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -21,11 +22,10 @@ struct SkinEntry {
 
 // Scans `root` for immediate subdirectories that contain at least one
 // `*.ini` file, and returns one SkinEntry per such subdirectory, sorted by
-// name. Subdirectories with no `.ini` file are skipped. Returns an empty
-// vector (never throws) if `root` doesn't exist or is empty -- "no skins
-// installed yet" is a normal, non-error state (design spec section 6:
-// never a crash).
-std::vector<SkinEntry> ScanSkinsDirectory(const std::wstring& root);
+// name. Subdirectories with no `.ini` file are skipped. An empty vector means a
+// successful empty scan. A missing or inaccessible root, incomplete
+// traversal or metadata failure returns nullopt. Never merge a failed scan.
+std::optional<std::vector<SkinEntry>> ScanSkinsDirectory(const std::wstring& root);
 
 // Merges a fresh ScanSkinsDirectory() result into `existing` in place:
 // entries whose name+iniPath match one in `existing` keep that entry's

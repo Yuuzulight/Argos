@@ -5,21 +5,11 @@
 using namespace argos;
 namespace fs = std::filesystem;
 
-namespace {
-FILETIME GetLastWriteTime(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
-        return data.ftLastWriteTime;
-    }
-    return FILETIME{};
-}
-}
-
-std::vector<SkinEntry> argos::ScanSkinsDirectory(const std::wstring& root) {
+std::optional<std::vector<SkinEntry>> argos::ScanSkinsDirectory(const std::wstring& root) {
     std::vector<SkinEntry> entries;
     try {
         if (!fs::is_directory(root)) {
-            return entries;
+            return std::nullopt;
         }
         for (const auto& dirEntry : fs::directory_iterator(root)) {
             if (!dirEntry.is_directory()) continue;
@@ -34,13 +24,15 @@ std::vector<SkinEntry> argos::ScanSkinsDirectory(const std::wstring& root) {
             SkinEntry entry;
             entry.name = dirEntry.path().filename().wstring();
             entry.iniPath = iniPath;
-            entry.lastWriteTime = GetLastWriteTime(iniPath);
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            if (!GetFileAttributesExW(iniPath.c_str(), GetFileExInfoStandard, &data)) {
+                return std::nullopt;
+            }
+            entry.lastWriteTime = data.ftLastWriteTime;
             entries.push_back(std::move(entry));
         }
     } catch (const std::exception&) {
-        // A directory disappearing/permission error mid-scan, etc. --
-        // treated the same as "nothing found yet", per design spec
-        // section 6's never-crash-on-a-skin-problem policy.
+        return std::nullopt;
     }
     std::sort(entries.begin(), entries.end(),
               [](const SkinEntry& a, const SkinEntry& b) { return a.name < b.name; });
