@@ -25,6 +25,22 @@ void ManagerWindow::SetEntries(std::vector<SkinEntry> entries) {
 void ManagerWindow::OnPaint(D2DContext& ctx, float dipWidth, float dipHeight) {
     auto format = ctx.CreateTextFormat(L"Segoe UI", 14.0f);
 
+    if (panel.host && format) {
+        const auto& p = panel.model.live();
+        const auto& t = themes[p.theme];
+        auto large = ctx.CreateTextFormat(L"Segoe UI", p.scale * .18f);
+        ctx.FillRoundedRect({326, 76, dipWidth - 36, 184}, 16, D2D1::ColorF(t.background, p.tint / 100.f));
+        if (large) ctx.DrawText({342, 82, dipWidth - 52, 132}, profiles[p.profile], large.Get(), D2D1::ColorF(t.text));
+        ctx.DrawText({342, 136, dipWidth - 52, 180}, t.name, format.Get(), D2D1::ColorF(t.accent));
+        if (auto& e = panel.model.strip()) {
+            auto message = L"Line " + std::to_wstring(e->line) + L"  " + e->field + L"  " + e->expected;
+            ctx.DrawText({326, 420, dipWidth - 24, 510}, message.c_str(), format.Get(), D2D1::ColorF(0x981515));
+        }
+        if (panel.edit.enabled) {
+            for (auto x : panel.edit.guides(326, 874))
+                ctx.FillRoundedRect({float(x), 570, float(x+1), dipHeight}, 0, D2D1::ColorF(0x404080));
+        }
+    }
     D2D1_RECT_F refreshRect{ kRefreshButtonX, kRefreshButtonY,
                              kRefreshButtonX + kRefreshButtonW, kRefreshButtonY + kRefreshButtonH };
     ctx.FillRoundedRect(refreshRect, 4.0f, D2D1::ColorF(0.30f, 0.30f, 0.32f));
@@ -144,6 +160,19 @@ void ManagerWindow::ShowMenu() {
 }
 
 LRESULT ManagerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_COMMAND && panel.host) {
+        panel.command(LOWORD(wParam), HIWORD(wParam));
+        return 0;
+    }
+    if (msg == WM_HOTKEY && wParam == 1) {
+        panel.command(SettingsPanel::Edit, BN_CLICKED);
+        return 0;
+    }
+    if (msg == WM_GETMINMAXINFO) {
+        auto limits = reinterpret_cast<MINMAXINFO*>(lParam);
+        limits->ptMinTrackSize = {MulDiv(910, GetDpiForWindow(hwnd), 96), MulDiv(620, GetDpiForWindow(hwnd), 96)};
+        return 0;
+    }
     if (m_taskbarCreated && msg == m_taskbarCreated) {
         m_inTray = Shell_NotifyIconW(NIM_ADD, &m_icon) != FALSE;
         if (!m_inTray) ShowWindow(hwnd, SW_SHOWNOACTIVATE);

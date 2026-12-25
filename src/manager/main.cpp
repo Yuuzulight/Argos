@@ -365,7 +365,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
 
     ManagerWindow manager;
-    if (!manager.Create(L"Argos Manager", 400, 100, 320, 400, false)) return 1;
+    if (!manager.Create(L"Argos Manager", CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(920, GetDpiForSystem(), 96), MulDiv(680, GetDpiForSystem(), 96), false)) return 1;
     g_manager = &manager;
     manager.onToggleRequested = [](size_t index) { ToggleSkin(index); };
     manager.onRefreshRequested = []() { RefreshSkins(); };
@@ -378,10 +378,32 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
     manager.onBuildWidgetMenu = BuildWidgetMenu;
     manager.onWidgetCommand = WidgetCommand;
-    wchar_t names[4096]{};
-    DWORD nameLength = GetEnvironmentVariableW(L"ARGOS_GAME_PROCESSES", names, 4096);
-    std::wstring games = nameLength && nameLength < 4096 ? names : L"ffxiv_dx11.exe;MonsterHunterWilds.exe";
-    g_game.Poll(games);
+    auto& panel = manager.panel;
+    panel.create(manager.Handle(), (custom ? fs::path(g_skinsDir) : g_statePath.parent_path()) / L"settings.ini");
+    RegisterHotKey(manager.Handle(), 1, MOD_WIN | MOD_ALT | MOD_NOREPEAT, 'E');
+    panel.layout = [&](int command) {
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        if (!GetMonitorInfoW(MonitorFromWindow(manager.Handle(), MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        EditMode::Layout positions, defaults;
+        for (auto& pair : g_activeWidgets) {
+            RECT r{};
+            if (!GetWindowRect(pair.second->Handle(), &r)) return;
+            positions.push_back(r);
+            LONG x = monitor.rcWork.left + 40, y = monitor.rcWork.top + 40 + LONG(defaults.size()) * 150;
+            defaults.push_back({x, y, x + r.right - r.left, y + r.bottom - r.top});
+        }
+        if (command == SettingsPanel::Back) {
+            if (!panel.edit.undo(positions) || positions.size() != g_activeWidgets.size()) return;
+        } else if (command == SettingsPanel::Rescue) panel.edit.rescue(positions, monitor.rcWork);
+        else panel.edit.restoreDefaultSkin(positions, defaults);
+        size_t i = 0;
+        for (auto& pair : g_activeWidgets) {
+            auto r = positions[i++];
+            SetWindowPos(pair.second->Handle(), nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        Save();
+    };
+    g_game.Poll(panel.model.applied().processes());
     SkinWatcher watcher(g_skinsDir);
     RefreshSkins(); // initial scan
     manager.StartTray(startup, hidden);
@@ -395,7 +417,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             auto now = GetTickCount64();
             if (now >= nextGameCheck) {
                 nextGameCheck = now + 2000;
-                if (g_game.Poll(games)) {
+                if (g_game.Poll(panel.model.applied().processes())) {
                     SetTimer(nullptr, poll, g_game.paused ? 2000 : 50, nullptr);
                     for (auto& pair : g_activeWidgets) pair.second->Pause(g_game.paused);
                     if (!g_game.paused) {
@@ -424,6 +446,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             continue;
         }
         if(msg.hwnd==manager.Handle() && msg.message==WM_APP+78) RefreshSkins();
+        if (IsChild(manager.Handle(), msg.hwnd) && IsDialogMessageW(manager.Handle(), &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include "SettingsPanel.h"
 #include <functional>
 #include <windows.h>
 #include <shellapi.h>
@@ -18,6 +19,7 @@ namespace argos {
 // list/enable/disable/refresh, no property editor).
 class ManagerWindow : public D2DWindow {
 public:
+    SettingsPanel panel;
     void StartTray(AutoStart& startup, bool hidden);
     std::function<void()> onSave;
     std::function<void(HMENU)> onBuildWidgetMenu;
