@@ -1,10 +1,33 @@
 #include "skin/IniParser.h"
 #include <cassert>
 #include <cstdio>
+#include <sstream>
 
 using namespace argos;
 
 int main() {
+    {
+        std::string text(kMaxIniBytes, '\n');
+        std::istringstream exact(text);
+        assert(ParseIni(exact).Ok());
+        text += '\n';
+        std::istringstream oversized(text);
+        auto result = ParseIni(oversized);
+        assert(result.error && result.error->line == 0);
+        assert(!ParseIni(text).Ok());
+        std::istringstream broken;
+        broken.setstate(std::ios::badbit);
+        assert(!ParseIni(broken).Ok());
+    }
+    {
+        const auto text = "[Widget]\r\nX=" + std::string(kMaxIniLineBytes - 2, 'x');
+        assert(ParseIni(text).Ok());
+        assert(ParseIni(text + "\r\n").Ok());
+        auto result = ParseIni(text + "x");
+        assert(result.error && result.error->line == 2);
+        assert(!ParseIni(text + "x\r\n").Ok());
+    }
+
     // Valid: sections, key=value, comments, blank lines.
     {
         auto result = ParseIni(
