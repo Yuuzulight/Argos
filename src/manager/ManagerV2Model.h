@@ -14,10 +14,11 @@ struct Theme
     const wchar_t *name;
     unsigned background, text, accent;
 };
-inline constexpr Theme themes[] = {{L"Argos Indigo", 0x15172a, 0xffffff, 0xbfc4ff},
+inline constexpr Theme managerThemes[] = {{L"Argos Indigo", 0x15172a, 0xffffff, 0xbfc4ff},
                                    {L"Catppuccin Mocha", 0x1e1e2e, 0xcdd6f4, 0xcba6f7},
                                    {L"Tokyo Night", 0x1a1b26, 0xc0caf5, 0x7aa2f7},
-                                   {L"High Contrast", 0, 0xffffff, 0xffff00}};
+                                   {L"High Contrast", 0, 0xffffff, 0xffff00},
+                                   {L"Chroma (Wallpaper)", 0, 0xffffff, 0xffff00}};
 inline constexpr const wchar_t *profiles[] = {L"Coding", L"Minimal Gaming", L"Linux Rice Bar"};
 struct Game
 {
@@ -136,7 +137,7 @@ class ManagerV2Model
     }
     bool appearance(int theme, int scale, int tint, int profile)
     {
-        if (theme < 0 || theme > 3)
+        if (theme < 0 || theme > 4)
             return fail(2, L"Appearance.Theme", L"Choose a theme", L"Theme");
         if (scale < 80 || scale > 200 || scale % 5)
             return fail(3, L"Appearance.Scale", L"80 to 200 in steps of 5", L"Scale");

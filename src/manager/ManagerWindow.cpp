@@ -27,9 +27,10 @@ void ManagerWindow::OnPaint(D2DContext& ctx, float dipWidth, float dipHeight) {
 
     if (panel.host && format) {
         const auto& p = panel.model.live();
-        const auto& t = themes[p.theme];
+        bool high = windowsContrast();
+        auto t = liveTheme.preview(p.theme, high);
         auto large = ctx.CreateTextFormat(L"Segoe UI", p.scale * .18f);
-        ctx.FillRoundedRect({326, 76, dipWidth - 36, 184}, 16, D2D1::ColorF(t.background, p.tint / 100.f));
+        ctx.FillRoundedRect({326, 76, dipWidth - 36, 184}, 16, D2D1::ColorF(t.background, high ? 1.f : p.tint / 100.f));
         if (large) ctx.DrawText({342, 82, dipWidth - 52, 132}, profiles[p.profile], large.Get(), D2D1::ColorF(t.text));
         ctx.DrawText({342, 136, dipWidth - 52, 180}, t.name, format.Get(), D2D1::ColorF(t.accent));
         if (auto& e = panel.model.strip()) {
@@ -158,6 +159,7 @@ void ManagerWindow::ShowMenu() {
 LRESULT ManagerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_COMMAND && panel.host) {
         panel.command(LOWORD(wParam), HIWORD(wParam));
+        Render();
         return 0;
     }
     if (msg == WM_HOTKEY && wParam == 1) {
@@ -183,7 +185,10 @@ LRESULT ManagerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         ShowWindow(hwnd, SW_HIDE);
         return 0;
     }
-    if(msg==WM_SETTINGCHANGE) PostMessageW(hwnd,WM_APP+78,0,0);
+    if (msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED) {
+        liveTheme.notify(msg, wParam);
+        PostMessageW(hwnd, WM_APP + 78, 0, 0);
+    }
     if (msg == WM_QUERYENDSESSION && onSave) onSave();
     return D2DWindow::WndProc(hwnd, msg, wParam, lParam);
 }

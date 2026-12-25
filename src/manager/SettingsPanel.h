@@ -68,7 +68,7 @@ struct SettingsPanel
             control(ThemeId + i, L"", 326 + i * 140, 36, 132, L"COMBOBOX", CBS_DROPDOWNLIST | WS_VSCROLL, 260);
         }
         auto option = [&](int id, std::wstring text) { SendMessageW(item(id), CB_ADDSTRING, 0, (LPARAM)text.c_str()); };
-        for (auto &t : themes)
+        for (auto &t : managerThemes)
             option(ThemeId, t.name);
         for (int i = 80; i <= 200; i += 5)
             option(Scale, std::to_wstring(i) + L"%");
@@ -151,8 +151,10 @@ struct SettingsPanel
                 break;
             case Apply: {
                 bool changed = model.applied().profile != model.live().profile;
-                if (model.apply(path) && changed && layout)
-                    layout(Profile);
+                if (model.apply(path)) {
+                    PostMessageW(host, WM_APP + 78, 0, 0);
+                    if (changed && layout) layout(Profile);
+                }
             }
             break;
             case Revert:

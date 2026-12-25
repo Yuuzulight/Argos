@@ -1,7 +1,7 @@
 #pragma once
 #include "Drawers.h"
 #include "engine/D2DContext.h"
-#include "manager/ManagerV2Model.h"
+#include "theme/LiveTheme.h"
 #include <windowsx.h>
 namespace argos::drawers
 {
@@ -271,6 +271,12 @@ class Popup
 
   public:
     Media media;
+    void recolor(int preset) {
+        if (motion.open) {
+            theme = liveTheme.preview(preset, windowsContrast());
+            draw();
+        }
+    }
     ~Popup()
     {
         if (IsWindow(hwnd))
@@ -346,7 +352,7 @@ class Popup
         auto rect = [&](RECT r) { return Rect{r.left / dpi, r.top / dpi, r.right / dpi, r.bottom / dpi}; };
         kind = type;
         bool contrast = (hc.dwFlags & HCF_HIGHCONTRASTON) || preset == 3;
-        theme = themes[contrast ? 3 : preset];
+        theme = liveTheme.preview(preset, contrast);
         layout = DrawerLayout::place(type, rect(pill), rect(info.rcWork), scale, contrast);
         w = layout.bounds.right - layout.bounds.left;
         h = layout.bounds.bottom - layout.bounds.top;
