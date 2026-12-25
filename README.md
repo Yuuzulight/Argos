@@ -1,5 +1,13 @@
 # Argos
 
+**Windows 10 / 11** &nbsp; / &nbsp; C++17 + Direct2D &nbsp; / &nbsp; [v1.0.0 release](https://github.com/Yuuzulight/Argos/releases/tag/v1.0.0) &nbsp; / &nbsp; [Skin format](docs/SKIN_FORMAT.md) &nbsp; / &nbsp; [Mashiron-1.0](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/argos-architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/argos-architecture-light.svg">
+  <img src="docs/assets/argos-architecture-light.svg" width="760" alt="Argos source overview. Wallpaper colors, desktop measures and skin settings feed the C++17 engine. The desktop bar, popout drawers and Manager use native Windows surfaces.">
+</picture>
+
 A native C++/Win32 desktop widget/skin engine for Windows — draws
 transparent, optionally always-on-top "widgets" showing live system data (clock,
 CPU/RAM/disk usage), configured via plain-text skin files. Not a taskbar
