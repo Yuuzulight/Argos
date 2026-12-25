@@ -146,8 +146,8 @@ struct Bar {
             Text label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
             if (label == L"Unavailable")
                 continue;
-            if (slot == 1 && desktop && desktop->named && metrics(label).width > 360)
-                label = L"[" + desktop->ids[desktop->active] + L"]";
+            if (slot == 1 && desktop)
+                label = WorkspaceLabel(*desktop, label, metrics(label).width, (right - left - 2 * g.padding) / scale);
             if (slot == 1 || slot == 2 || slot == 6)
                 label = Ellipsize(label, [this](const Text &s) { return metrics(s).width; });
             int width = int(std::ceil(metrics(label).width * scale)) + 2 * g.padding;

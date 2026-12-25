@@ -83,7 +83,7 @@ std::optional<Workspace> parse(Backend b, std::string_view bytes) {
 }
 
 bool Frames::feed(std::string_view bytes, const std::function<bool(unsigned, std::string_view)> &receive) {
-    if (bytes.size() > 16384)
+    if (closed || bytes.size() > 16384)
         return false;
     pending.append(bytes);
     size_t offset = 0;
@@ -91,9 +91,9 @@ bool Frames::feed(std::string_view bytes, const std::function<bool(unsigned, std
         auto p = reinterpret_cast<const unsigned char *>(pending.data() + offset);
         unsigned op = p[0] & 15;
         bool final = p[0] & 128;
-        if ((p[0] & 112) || (p[1] & 128) || (op != 0 && op != 1 && op != 9 && op != 10))
+        if ((p[0] & 112) || (p[1] & 128) || (op != 0 && op != 1 && op != 8 && op != 9 && op != 10))
             return false;
-        if (op >= 8 && (!final || p[1] > 125))
+        if (op >= 8 && (!final || p[1] > 125 || (op == 8 && p[1] == 1)))
             return false;
         if (op < 8 && ((op == 0) != fragmented))
             return false;
@@ -116,6 +116,21 @@ bool Frames::feed(std::string_view bytes, const std::function<bool(unsigned, std
             break;
         std::string_view payload(pending.data() + offset + header, len);
         if (op >= 8) {
+            if (op == 8) {
+                closed = true;
+                if (len) {
+                    unsigned code = unsigned(p[header]) * 256 + p[header + 1];
+                    if (code < 1000 || code == 1004 || code == 1005 || code == 1006 ||
+                        (code > 1014 && code < 3000) || code >= 5000)
+                        return false;
+                    if (len > 2 && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, payload.data() + 2,
+                                                        int(len - 2), nullptr, 0))
+                        return false;
+                }
+                // Reply synchronously before the caller tears down the transport.
+                receive(op, payload);
+                return false;
+            }
             if (op == 9 && !receive(op, payload))
                 return false;
         } else {
@@ -151,6 +166,8 @@ std::string base64(const BYTE *data, DWORD count) {
 }
 } // namespace
 bool upgrade(std::string_view headers, const std::string &key) {
+    if (headers.find('\0') != headers.npos)
+        return false;
     auto challenge = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     BYTE digest[20];
     DWORD n = sizeof digest;
@@ -175,8 +192,19 @@ bool upgrade(std::string_view headers, const std::string &key) {
         }
         if (!_stricmp(name.c_str(), "Upgrade"))
             ws = !_stricmp(value.c_str(), "websocket");
-        if (!_stricmp(name.c_str(), "Connection"))
-            connection = !_stricmp(value.c_str(), "Upgrade");
+        if (!_stricmp(name.c_str(), "Sec-WebSocket-Extensions") ||
+            !_stricmp(name.c_str(), "Sec-WebSocket-Protocol"))
+            return false;
+        if (!_stricmp(name.c_str(), "Connection")) {
+            std::istringstream tokens(value);
+            std::string token;
+            while (std::getline(tokens, token, ',')) {
+                token.erase(0, token.find_first_not_of(" \t"));
+                token.erase(token.find_last_not_of(" \t") + 1);
+                if (!_stricmp(token.c_str(), "Upgrade"))
+                    connection = true;
+            }
+        }
     }
     return accept && ws && connection;
 }
@@ -356,8 +384,8 @@ struct Native final : Channel {
             }
             auto bytes = initial.empty() ? std::string_view(buf, n) : std::string_view(initial);
             if (!frames.feed(bytes, [&](unsigned op, std::string_view text) {
-                    if (op == 9)
-                        return writeFrame(10, text);
+                    if (op == 8 || op == 9)
+                        return writeFrame(op == 8 ? 8 : 10, text);
                     switch (classify(text)) {
                     case Message::Invalid:
                         return false;

@@ -31,6 +31,33 @@ void framing() {
                    "dGhlIHNhbXBsZSBub25jZQ=="));
     assert(!upgrade("HTTP/1.1 101 OK\r\n\r\n", "key"));
     assert(masked(1, "Hello", 0x3d21fa37) == std::string("\x81\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58", 11));
+    auto handshake = [](std::string connection, std::string extra = {}) {
+        return upgrade("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: " +
+                           connection + "\r\n" + extra +
+                           "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n",
+                       "dGhlIHNhbXBsZSBub25jZQ==");
+    };
+    assert(handshake("keep-alive, \tuPgRaDe  , other"));
+    assert(handshake("Upgrade\r\nConnection: keep-alive"));
+    assert(!handshake("keep-alive, XUpgrade"));
+    assert(!handshake("Upgrade", "sec-websocket-extensions: permessage-deflate\r\n"));
+    assert(!handshake("Upgrade", "Sec-WebSocket-Protocol: chat\r\n"));
+
+    Frames closing;
+    std::vector<std::string> replies;
+    auto reply = [&](unsigned op, std::string_view payload) {
+        replies.push_back(masked(op, payload, 0x04030201));
+        return true;
+    };
+    assert(closing.feed("\x88\x04\x03", reply) && replies.empty());
+    assert(!closing.feed("\xe8ok\x81\x01z", reply));
+    assert(!closing.feed(std::string("\x88\0", 2), reply));
+    assert(replies.size() == 1 && replies[0] == std::string("\x88\x84\x01\x02\x03\x04\x02\xealo", 10));
+    assert(!Frames{}.feed("\x88\x02\x03\xed", reply)); // reserved status 1005
+    assert(!Frames{}.feed("\x88\x03\x03\xe8\xff", reply));
+    assert(replies.size() == 1);
+    assert(!Frames{}.feed(std::string("\x88\0", 2), reply));
+    assert(replies.size() == 2 && replies.back() == std::string("\x88\x80\x01\x02\x03\x04", 6));
     Frames frames;
     std::vector<std::string> messages;
     auto receive = [&](unsigned op, std::string_view s) {
@@ -57,6 +84,16 @@ void framing() {
 int main() {
     assert(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)));
     framing();
+    Workspace many{std::vector<Text>(60, L"guid"), 58};
+    WorkspaceMeasure desktops([&] { return many; });
+    desktops.Update();
+    auto full = desktops.ValueText();
+    assert(WorkspaceLabel(many, full, 500, 600) == L"[59]");
+    assert(WorkspaceLabel(many, full, 310, 280) == L"[59]");
+    assert(WorkspaceLabel(many, full, 310, 320) == full);
+    many.named = true;
+    many.ids[58] = L"dev";
+    assert(WorkspaceLabel(many, full, 500, 600) == L"[dev]");
     assert(classify(first) == Message::Snapshot);
     assert(classify(R"({"success":true,"data":{"subscriptionId":"abc"}})") == Message::Subscribed);
     assert(classify(R"({"subscriptionId":"abc","data":{"eventType":"focus_changed"}})") == Message::Event);

@@ -16,6 +16,14 @@ Text WorkspaceMeasure::ValueText() const {
     }
     return out;
 }
+Text WorkspaceLabel(const Workspace &desktop, Text label, float measured, float available) {
+    if (measured <= 360 && measured <= available)
+        return label;
+    if (desktop.active >= desktop.ids.size())
+        return missing;
+    auto active = desktop.named ? desktop.ids[desktop.active] : std::to_wstring(desktop.active + 1);
+    return L"[" + active + L"]";
+}
 Text Ellipsize(Text text, const std::function<float(const Text &)> &width) {
     if (width(text) <= 360)
         return text;

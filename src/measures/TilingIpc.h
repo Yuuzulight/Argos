@@ -18,7 +18,7 @@ inline std::optional<Backend> backend(std::string_view name) {
 constexpr size_t limit = 1024 * 1024;
 struct Frames {
     std::string pending, partial;
-    bool fragmented = false;
+    bool fragmented = false, closed = false;
     // Each input chunk is at most 16 KiB. Control frames can interrupt a message.
     bool feed(std::string_view bytes, const std::function<bool(unsigned, std::string_view)> &receive);
 };
