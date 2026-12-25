@@ -15,7 +15,8 @@ unsigned and SmartScreen may warn on first launch. Verify the source before
 choosing **More info** and **Run anyway**.
 
 On startup Argos copies missing Clock, CPU, RAM and Disk folders into
-`%LOCALAPPDATA%\Argos\Skins`. Existing folders are left alone, including
+`%LOCALAPPDATA%\Argos\Skins`. The translucent indigo cards use the existing Text and Bar meters.
+Existing folders are left alone, including
 renamed or edited INIs. To restore one sample, exit Argos, move its folder
 outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
 
