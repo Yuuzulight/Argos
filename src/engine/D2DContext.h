@@ -63,6 +63,8 @@ public:
                   const D2D1_COLOR_F& color);
     ComPtr<IDWriteTextFormat> CreateTextFormat(const wchar_t* fontFamily, float sizePt);
 
+    ID2D1RenderTarget* DrawingTarget() const { return Target(); }
+
 private:
     ComPtr<ID2D1Factory> m_d2dFactory;
     ComPtr<IDWriteFactory> m_dwriteFactory;

@@ -91,6 +91,10 @@ SkinLoadResult argos::LoadSkin(const std::wstring& iniPath, D2DContext& ctx) {
         if (!meterClass) continue;
 
         const std::string* measureName = section.Find("MeasureName");
+        if (!measureName && *meterClass == "RoundRect") {
+            skin->meters.push_back(CreateMeter(*meterClass, section, nullptr, ctx, result.error));
+            continue;
+        }
         if (!measureName) {
             result.error = "[" + section.name + "]: meter is missing MeasureName=";
             return result;

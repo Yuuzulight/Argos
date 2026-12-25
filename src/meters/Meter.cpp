@@ -1,5 +1,8 @@
 #include "meters/Meter.h"
 #include <cstdlib>
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 using namespace argos;
 
@@ -32,6 +35,8 @@ D2D1_COLOR_F ReadColor(const IniSection& config, const char* key, D2D1_COLOR_F f
     float b = hexByte(6);
     return D2D1::ColorF(r, g, b, a);
 }
+
+#include "Visual.inl"
 
 class TextMeter : public Meter {
 public:
@@ -72,6 +77,10 @@ std::unique_ptr<Meter> argos::CreateMeter(const std::string& className, const In
                                            Measure* measure, D2DContext& ctx, std::string& outError) {
     D2D1_RECT_F bounds = ReadBounds(config);
 
+    if (className == "RoundRect" || className == "Graph" || className == "Sparkline" ||
+        className == "Arc" || className == "Radial") {
+        return std::make_unique<Visual>(className, config, measure, bounds);
+    }
     if (className == "Text") {
         const std::string* fontName = config.Find("Font");
         std::string font = fontName ? *fontName : "Segoe UI";

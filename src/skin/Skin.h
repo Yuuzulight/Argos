@@ -27,6 +27,7 @@ public:
 
     void UpdateMeasures() {
         for (auto& m : measures) m->Update();
+        for (auto& m : meters) m->Sample();
     }
     void RenderMeters(D2DContext& ctx) {
         for (auto& m : meters) m->Render(ctx);
