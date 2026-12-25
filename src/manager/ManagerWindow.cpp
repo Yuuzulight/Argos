@@ -1,4 +1,5 @@
 #include "manager/ManagerWindow.h"
+#include "measures/Measure.h"
 
 #include "manager/Resource.h"
 
@@ -44,6 +45,7 @@ void ManagerWindow::OnPaint(D2DContext& ctx, float dipWidth, float dipHeight) {
         ctx.FillRoundedRect(toggleRect, 3.0f, toggleColor);
 
         std::wstring label = entry.name;
+        if (!entry.loadError.empty()) label += L" [details]";
         if (entry.loadFailed) {
             label += L" (failed to load)";
         } else if (entry.enabled) {
@@ -67,6 +69,10 @@ void ManagerWindow::OnLButtonUp(float dipX, float dipY) {
         float rowTop = kListTop + static_cast<float>(i) * kRowHeight;
         if (dipY >= rowTop && dipY < rowTop + kRowHeight &&
             dipX >= kRowLeft && dipX <= kRowLeft + kRowWidth) {
+            if(dipX>kRowLeft+kToggleSize && !m_entries[i].loadError.empty()){
+                MessageBoxW(Handle(),ToWide(m_entries[i].loadError).c_str(),L"Skin diagnostics",MB_OK);
+                return;
+            }
             if (onToggleRequested) onToggleRequested(i);
             return;
         }
@@ -152,6 +158,7 @@ LRESULT ManagerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         ShowWindow(hwnd, SW_HIDE);
         return 0;
     }
+    if(msg==WM_SETTINGCHANGE) PostMessageW(hwnd,WM_APP+78,0,0);
     if (msg == WM_QUERYENDSESSION && onSave) onSave();
     return D2DWindow::WndProc(hwnd, msg, wParam, lParam);
 }

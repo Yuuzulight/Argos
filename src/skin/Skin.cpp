@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 
 using namespace argos;
 
@@ -84,14 +85,47 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
     size_t remaining = kMaxIniBytes;
     for (auto &section : parsed.sections)
     {
+        std::set<std::string> seen;
+        static const std::set<std::string> known = {"X",
+                                                    "Y",
+                                                    "Monitor",
+                                                    "UpdateInterval",
+                                                    "ClickThrough",
+                                                    "Layout",
+                                                    "Align",
+                                                    "AutoSize",
+                                                    "Gap",
+                                                    "Padding",
+                                                    "Background",
+                                                    "Radius",
+                                                    "Measure",
+                                                    "Drive",
+                                                    "Meter",
+                                                    "MeasureName",
+                                                    "Font",
+                                                    "Size",
+                                                    "W",
+                                                    "H",
+                                                    "Color",
+                                                    "TrackColor",
+                                                    "FillColor",
+                                                    "OnClick",
+                                                    "OnMiddleClick",
+                                                    "OnScrollUp",
+                                                    "OnScrollDown"};
         for (size_t i = 0; i < section.entries.size(); ++i)
         {
             auto &[key, value] = section.entries[i];
             auto warn = [&](std::string why) {
                 result.diagnostics.push_back({iniPath, section.lines[i], key, why, false});
             };
-            if (section.Line(key) != section.lines[i])
+            if (!known.count(key))
+                warn("unknown key");
+            if (!seen.insert(key).second)
                 warn("duplicate key ignored");
+            if (key == "Align" && value.find('@') == value.npos && value != "Start" && value != "End" &&
+                value != "Stretch" && value != "Center")
+                warn("unknown alignment");
             auto expanded = Expand(value, vars);
             if (!expanded)
             {
