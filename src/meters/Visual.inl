@@ -3,14 +3,14 @@ class Visual final : public Meter
 {
   public:
     Measure *source;
-    D2D1_RECT_F rect;
     D2D1_COLOR_F fill, track;
     float stroke, radius;
     bool card, arc;
     std::vector<float> samples;
     size_t cursor = 0, count = 0;
-    Visual(VisualKind type, const IniSection &config, Measure *m, D2D1_RECT_F bounds) : source(m), rect(bounds)
+    Visual(VisualKind type, const IniSection &config, Measure *m, D2D1_RECT_F bounds) : source(m)
     {
+        m_bounds = bounds;
         auto number = [&](const char *key, float fallback, float low, float high) {
             auto s = config.Find(key);
             float n = s ? float(std::atof(s->c_str())) : fallback;
@@ -35,6 +35,7 @@ class Visual final : public Meter
     }
     void Render(D2DContext &ctx) override
     {
+        const auto &rect = m_bounds;
         auto target = ctx.DrawingTarget();
         if (!target)
             return;

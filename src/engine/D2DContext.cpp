@@ -77,7 +77,7 @@ bool D2DContext::Resize(int widthPx, int heightPx, UINT dpi) {
 
     if (!m_dcRenderTarget) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
         if (FAILED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcRenderTarget.GetAddressOf()))) {
             m_widthPx = m_heightPx = 0;
@@ -140,7 +140,7 @@ bool D2DContext::CreateForHwnd(HWND hwnd, int widthPx, int heightPx, UINT dpi) {
     }
 
     if (!m_hwndRenderTarget) {
-        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
+        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE);
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps = D2D1::HwndRenderTargetProperties(
             hwnd, D2D1::SizeU(static_cast<UINT32>(widthPx), static_cast<UINT32>(heightPx)));
         if (FAILED(m_d2dFactory->CreateHwndRenderTarget(props, hwndProps, m_hwndRenderTarget.GetAddressOf()))) {

@@ -59,7 +59,7 @@ add_library(argos_skin STATIC
     src/meters/Meter.cpp
 )
 target_include_directories(argos_skin PUBLIC src)
-target_link_libraries(argos_skin PUBLIC argos_engine dxgi)
+target_link_libraries(argos_skin PUBLIC argos_engine dxgi advapi32)
 
 add_executable(argos_skin_demo WIN32
     src/demo/skin_demo.cpp

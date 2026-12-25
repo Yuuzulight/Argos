@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <string>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -63,8 +64,14 @@ public:
                   const D2D1_COLOR_F& color);
     ComPtr<IDWriteTextFormat> CreateTextFormat(const wchar_t* fontFamily, float sizePt);
 
+    DWRITE_TEXT_METRICS MeasureTextSize(const std::wstring& text, IDWriteTextFormat* format) {
+        ComPtr<IDWriteTextLayout> layout;
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(text.data(),(UINT32)text.size(),format,8192,8192,&layout)))
+            layout->GetMetrics(&metrics);
+        return metrics;
+    }
     ID2D1RenderTarget* DrawingTarget() const { return Target(); }
-
 private:
     ComPtr<ID2D1Factory> m_d2dFactory;
     ComPtr<IDWriteFactory> m_dwriteFactory;
