@@ -174,3 +174,15 @@ registered actions run. Tab and Shift+Tab cycle click targets. Enter or
 Space activates one. Arrow keys move an unlocked widget by one physical
 pixel, or ten with Shift. L toggles the lock. Apps or Shift+F10 opens the
 widget menu. Click-through windows cannot receive pointer focus.
+
+### Desktop sources
+
+Use `Measure=Workspace`, `ActiveWindow`, `Media`, `Network`, `AudioVolume` or
+`Battery`. Missing data reads as `Unavailable`. Workspace brackets the foreground
+desktop in Explorer order. If Explorer does not expose its optional ID list,
+the known desktop is shown alone. ActiveWindow caches foreground and title
+events on the message-loop thread. Media is asynchronous and may need another
+update before a player responds. Media, AudioVolume and Battery expose bar
+fractions for track progress, master level and charge. Network totals the
+non-loopback interfaces that are up, including virtual adapters. Its first
+sample establishes a baseline.

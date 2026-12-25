@@ -1,0 +1,119 @@
+#include "Desktop.h"
+#include <cassert>
+#ifdef NDEBUG
+#error Assertions required
+#endif
+using namespace argos;
+int main() {
+    bool offline = true;
+    WorkspaceMeasure w([&]() -> std::optional<Workspace> {
+        if (offline)
+            return {};
+        return Workspace{{L"a", L"b", L"c"}, 1};
+    });
+    ActiveWindowMeasure f([&]() -> std::optional<Focus> {
+        if (offline)
+            return {};
+        return Focus{L"Notes", L"Editor"};
+    });
+    Media m{L"Track", L"Artist", Playback::Playing, 65, 130};
+    std::vector<Transport> commands;
+    MediaMeasure media(
+        [&]() -> std::optional<Media> {
+            if (offline)
+                return {};
+            return m;
+        },
+        [&](Transport t) {
+            if (offline)
+                return false;
+            commands.push_back(t);
+            return true;
+        });
+    Volume v{42, false};
+    AudioVolumeMeasure audio(
+        [&]() -> std::optional<Volume> {
+            if (offline)
+                return {};
+            return v;
+        },
+        [&](Sound s) {
+            if (offline)
+                return false;
+            if (s == Sound::ToggleMute)
+                v.muted = !v.muted;
+            else
+                v.percent += s == Sound::Up ? 1 : -1;
+            return true;
+        });
+    Battery b{75, true, true};
+    BatteryMeasure battery([&]() -> std::optional<Battery> {
+        if (offline)
+            return {};
+        return b;
+    });
+    Snapshot data{1000, {{1, {10, 20}}, {2, {UINT64_MAX - 3, 800}}}};
+    NetworkMeasure net([&]() -> std::optional<Snapshot> {
+        if (offline)
+            return {};
+        return data;
+    });
+    Measure *sources[] = {&w, &f, &media, &audio, &battery, &net};
+    auto unavailable = [&] {
+        for (auto s : sources) {
+            s->Update();
+            assert(s->ValueText() == L"Unavailable" && s->ValueFraction() == 0);
+        }
+        assert(!audio.control(Sound::Up) && !media.control(Transport::Next));
+    };
+    unavailable();
+    offline = false;
+    for (auto s : sources)
+        s->Update();
+    assert(w.ValueText() == L"1 [2] 3" && w.sample()->active == 1);
+    assert(f.ValueText() == L"Editor - Notes");
+    auto width = [](const Text &t) { return float(t.size() * 10); };
+    assert(Ellipsize(Text(36, L'x'), width) == Text(36, L'x'));
+    assert(Ellipsize(Text(50, L'x'), width) == Text(35, L'x') + L"\u2026");
+    assert(Ellipsize(Text(34, L'x') + L"\U0001f600xx", width) == Text(34, L'x') + L"\u2026");
+    assert(media.ValueText() == L"Playing Artist - Track 1:05/2:10" && media.ValueFraction() == .5);
+    for (auto t : {Transport::Next, Transport::Prev, Transport::PlayPause})
+        assert(media.control(t) && commands.back() == t);
+    assert(commands.size() == 3);
+    m.state = Playback::Paused;
+    m.duration = 0;
+    media.Update();
+    assert(media.ValueText().find(L"Paused") == 0 && media.ValueFraction() == 0);
+    assert(audio.ValueText() == L"42%" && audio.ValueFraction() == .42);
+    assert(audio.control(Sound::Up) && v.percent == 43);
+    assert(audio.control(Sound::Down) && audio.control(Sound::ToggleMute));
+    audio.Update();
+    assert(audio.ValueText() == L"42% muted");
+    assert(battery.ValueText() == L"75% charging AC" && battery.ValueFraction() == .75);
+    b = {99, false, false};
+    battery.Update();
+    assert(battery.ValueText() == L"99% battery");
+    b.percent = 255;
+    battery.Update();
+    assert(battery.ValueText() == L"Unavailable");
+    assert(net.rx == 0 && net.tx == 0);
+    data = {1500, {{1, {518, 524308}}, {2, {0, 0}}, {3, {10000000, 10000000}}}};
+    net.Update();
+    assert(net.rx == 1024 && net.tx == 1048576);
+    assert(net.ValueText() == L"Rx 1.0 KiB/s Tx 1.0 MiB/s");
+    data = {2500, {{1, {1, 2}}}};
+    net.Update();
+    assert(net.rx == 0 && net.tx == 0);
+    data.links[1] = {10, 20};
+    net.Update();
+    assert(net.rx == 0 && net.tx == 0);
+    data.ms += 2000;
+    data.links[1] = {30, 60};
+    net.Update();
+    assert(net.ValueText() == L"Rx 10 B/s Tx 20 B/s");
+    offline = true;
+    unavailable();
+    offline = false;
+    net.Update();
+    assert(net.rx == 0 && net.tx == 0);
+}

@@ -1,3 +1,4 @@
+#include "Desktop.h"
 #include "measures/Measure.h"
 #include <windows.h>
 #include <cwchar>
@@ -128,6 +129,7 @@ std::wstring argos::ToWide(const std::string& s) {
 
 std::unique_ptr<Measure> argos::CreateMeasure(const std::string& className, const IniSection& config,
                                                std::string& outError) {
+    if (auto desktop = DesktopMeasure(className)) return desktop;
     if (className == "GPUUsage") return NativeGpu(Metric::Usage);
     if (className == "VRAMUsage") return NativeGpu(Metric::Memory);
     if (className == "GPUTemp") return NativeGpu(Metric::Temperature);
