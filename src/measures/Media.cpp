@@ -13,11 +13,10 @@ using Manager = GlobalSystemMediaTransportControlsSessionManager;
 using Status = GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 // Dispatch only to the object retained with the displayed metadata. Even a
 // replacement session from the same app must never receive this command.
-bool dispatch(const GlobalSystemMediaTransportControlsSession &session, Transport action) noexcept {
+template<class Start>
+bool dispatch(Start start) noexcept {
     try {
-        auto request = action == Transport::Next   ? session.TrySkipNextAsync()
-                       : action == Transport::Prev ? session.TrySkipPreviousAsync()
-                                                   : session.TryTogglePlayPauseAsync();
+        auto request = start();
         request.Completed([](auto const &result, AsyncStatus done) noexcept {
             try {
                 if (done == AsyncStatus::Completed)
@@ -83,13 +82,34 @@ class Bridge {
                             auto sec = [](auto span) {
                                 return std::chrono::duration_cast<std::chrono::seconds>(span).count();
                             };
+                            std::function<bool(int64_t)> seek;
+                            auto controls = playback.Controls();
+                            if (controls && controls.IsPlaybackPositionEnabled()) {
+                                auto start = timeline.StartTime().count();
+                                auto low = (std::max)(start, timeline.MinSeekTime().count());
+                                auto high = (std::min)(timeline.EndTime().count(), timeline.MaxSeekTime().count());
+                                if (high > low)
+                                    seek = [session, start, low, high](int64_t seconds) {
+                                        constexpr int64_t ticks = 10000000;
+                                        if (seconds < 0 || seconds > INT64_MAX / ticks ||
+                                            start > INT64_MAX - seconds * ticks) return false;
+                                        auto target = std::clamp(start + seconds * ticks, low, high);
+                                        return dispatch([&] { return session.TryChangePlaybackPositionAsync(target); });
+                                    };
+                            }
                             s->finish(Media{props.Title().c_str(), props.Artist().c_str(),
                                             p == Status::Playing  ? Playback::Playing
                                             : p == Status::Paused ? Playback::Paused
                                                                   : Playback::Stopped,
                                             sec(timeline.Position()) - sec(timeline.StartTime()),
                                             sec(timeline.EndTime()) - sec(timeline.StartTime()),
-                                            [session](Transport t) { return dispatch(session, t); }});
+                                            [session](Transport t) {
+                                                return dispatch([&] {
+                                                    if (t == Transport::Next) return session.TrySkipNextAsync();
+                                                    if (t == Transport::Prev) return session.TrySkipPreviousAsync();
+                                                    return session.TryTogglePlayPauseAsync();
+                                                });
+                                            }, std::move(seek)});
                         } catch (...) {
                             s->finish();
                         }

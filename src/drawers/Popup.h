@@ -13,18 +13,14 @@ class Popup
     {
         if (!motion.open || kind != Kind::Media || i < 0 || i >= 3)
             return;
-        if (external) {
-            presented.invoke(i);
-            return;
-        }
-        INPUT input[2]{};
-        for (auto &event : input)
-        {
-            event.type = INPUT_KEYBOARD;
-            event.ki.wVk = WORD(Media::controls[i].key);
-        }
-        input[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        SendInput(2, input, sizeof(INPUT));
+        presented.invoke(i);
+    }
+    std::unique_ptr<Measure> localMedia;
+    void sampleMedia()
+    {
+        if (!localMedia) localMedia = NativeMedia();
+        localMedia->Update();
+        data.bind(static_cast<MediaMeasure &>(*localMedia).sample());
     }
     void arrangeButtons()
     {
@@ -125,6 +121,8 @@ class Popup
             self->close(true);
             return 0;
         case WM_TIMER:
+            if (key == 2 && self->kind == Kind::Media && !self->external && self->motion.open)
+                self->sampleMedia();
             if (key == 2 && self->kind == Kind::System && self->motion.open)
                 {
                     self->sampler.sample();
@@ -189,8 +187,8 @@ class Popup
                     calendar.selected.day = cell.day;
             }
         }
-        else if (kind == Kind::Media && !external && media.duration > 0 && y >= 120 && y < 152 && x >= 16 && x <= 344)
-            media.scrub((x - 16) / 328);
+        else if (kind == Kind::Media && y >= 120 && y < 152 && x >= 16 && x <= 344)
+            presented.seek((x - 16) / 328);
         else if (kind == Kind::Media && y >= 152 && y < 196)
         {
             for (int i = 0; i < 3; ++i)
@@ -270,11 +268,7 @@ class Popup
                 ctx.FillRoundedRect({16, 16, 88, 88}, 12, color(theme.accent));
                 label(100, 16, 244, 36, media.title.empty() ? L"No media information" : media.title);
                 label(100, 52, 244, 36, media.artist);
-                auto time = [](int n) {
-                    return std::to_wstring(n / 60) + (n % 60 < 10 ? L":0" : L":") + std::to_wstring(n % 60);
-                };
-                label(16, 94, 328, 28,
-                      media.duration > 0 ? time(media.elapsed) + L" / " + time(media.duration) : L"--:-- / --:--");
+                label(16, 94, 328, 28, frame.timeline());
                 ctx.FillBar({16, 132, 344, 138}, media.duration > 0 ? float(media.elapsed) / media.duration : 0,
                             color(theme.accent), color(0x626575));
                 for (int i = 0; i < 3; ++i)
@@ -393,6 +387,11 @@ class Popup
         SYSTEMTIME now{};
         GetLocalTime(&now);
         calendar = Calendar({now.wYear, now.wMonth, now.wDay});
+        if (kind == Kind::Media && !external)
+        {
+            sampleMedia();
+            SetTimer(hwnd, 2, 1000, nullptr);
+        }
         if (kind == Kind::System && !external)
         {
             sampler.previousTotal = 0;

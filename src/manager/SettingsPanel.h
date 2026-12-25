@@ -1,5 +1,7 @@
 #pragma once
 #include "EditMode.h"
+#include "PackImport.h"
+#include <commdlg.h>
 #include "ManagerV2Model.h"
 #include "drawers/Popup.h"
 #include <functional>
@@ -28,8 +30,11 @@ struct SettingsPanel
         Go,
         Calendar,
         Media,
-        System
+        System,
+        ImportPack
     };
+    packs::Picker pickPack;
+    std::filesystem::path skinsRoot;
     drawers::Popup popup;
     HWND host{};
     ManagerV2Model model;
@@ -43,6 +48,17 @@ struct SettingsPanel
     void create(HWND parent, std::filesystem::path file)
     {
         host = parent;
+        pickPack = [parent] {
+            std::vector<wchar_t> file(32768);
+            OPENFILENAMEW dialog{sizeof(dialog)};
+            dialog.hwndOwner = parent;
+            dialog.lpstrFilter = L"Argos theme packs (*.argos)\0*.argos\0";
+            dialog.lpstrFile = file.data();
+            dialog.nMaxFile = DWORD(file.size());
+            dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+            if (GetOpenFileNameW(&dialog)) return packs::Selection{file.data()};
+            return packs::Selection{{}, CommDlgExtendedError()};
+        };
         path = file;
         std::error_code ec;
         if (std::filesystem::exists(file, ec) || ec)
@@ -88,6 +104,7 @@ struct SettingsPanel
         control(Rescue, L"Bring all widgets on screen", 434, 380, 180);
         control(Back, L"Undo layout", 622, 380, 104);
         control(Reset, L"Restore default skin", 734, 380, 140);
+        control(ImportPack, L"Import .argos...", 116, 10, 148);
         control(Go, L"Go to field", 326, 520, 126);
         control(Revert, L"Revert", 660, 520, 100);
         control(Apply, L"Apply", 770, 520, 104);
@@ -116,6 +133,24 @@ struct SettingsPanel
     }
     void command(int id, int event)
     {
+        if (id == ImportPack && event == BN_CLICKED)
+        {
+            auto result = packs::importSelected(skinsRoot, pickPack, [&](const packs::Manifest &manifest, size_t count) {
+                auto prompt = L"Install " + std::to_wstring(count) + L" skin(s) from this pack?";
+                prompt += L"\nRequested actions:";
+                if (manifest.requested.empty()) prompt += L" None";
+                for (const auto &action : manifest.requested)
+                    prompt += L"\n" + std::wstring(action.begin(), action.end());
+                return MessageBoxW(host, prompt.c_str(), L"Import pack", MB_YESNO | MB_DEFBUTTON2) == IDYES;
+            });
+            if (!result.error.empty())
+                MessageBoxW(host, result.error.c_str(), L"Import failed", MB_ICONERROR);
+            if (result.installed) {
+                PostMessageW(host, WM_APP + 78, 0, 0);
+                MessageBoxW(host, L"Skins installed. Use the skin list to toggle them.", L"Import complete", MB_OK);
+            }
+            return;
+        }
         if (id >= Calendar && id <= System && event == BN_CLICKED)
         {
             popup.show(item(id), static_cast<drawers::Kind>(id - Calendar), model.live().theme);

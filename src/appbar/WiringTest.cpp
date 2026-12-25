@@ -122,7 +122,11 @@ int main() {
     std::vector<Transport> sent;
     Media song{L"track", L"artist", Playback::Playing, 90, 120,
         [&](Transport action) { sent.push_back(action); return true; }};
+    std::vector<int64_t> seeks;
+    song.seekSeconds = [&](int64_t seconds) { seeks.push_back(seconds); return true; };
     next.bind(song);
+    song.seekSeconds = {};
+    song.state = Playback::Paused;
     auto painted = next;
     int replacement = 0;
     song.send = [&](Transport) { ++replacement; return false; };
@@ -141,15 +145,23 @@ int main() {
     assert(actions.invoke(1) && sent.size() == 4);
     sent.clear();
     actions.commit(next, false);
+    assert(painted.timeline() == L"Playing   1:30 / 2:00");
+    assert(next.timeline() == L"Paused   1:30 / 2:00");
+    assert(drawers::formatTime(3605) == L"1:00:05" && drawers::formatTime(-1) == L"0:00");
+    assert(actions.seek(-1) && actions.seek(.25) && actions.seek(2));
+    assert(!actions.seek(NAN) && (seeks == std::vector<int64_t>{0, 30, 120}));
     for (int i = 0; i < 3; ++i) assert(actions.invoke(i));
     assert((sent == std::vector<Transport>{Transport::Prev, Transport::PlayPause, Transport::Next}));
     assert(replacement == 0);
     actions.commit(next, true);
     assert(!actions.invoke(1) && replacement == 1);
+    assert(!actions.seek(.5));
     actions.reset();
     actions.commit(painted, false);
     for (int i = 0; i < 3; ++i) assert(!actions.invoke(i));
     assert(sent.size() == 3 && replacement == 1);
     next.bind({});
+    actions.commit(next, true);
+    assert(!actions.seek(.5) && next.timeline() == L"No session   --:-- / --:--");
     assert(!next.invoke(1) && next.media.title.empty() && replacement == 1);
 }
