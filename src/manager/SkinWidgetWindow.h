@@ -158,13 +158,20 @@ class SkinWidgetWindow : public LayeredWindow
             refresh();
         }
     }
-    void OnPaint(D2DContext &ctx, float, float) override
+    bool editing = false;
+    POINT DefaultPosition() const { return {skin->widget.x, skin->widget.y}; }
+    void OnPaint(D2DContext &ctx, float w, float h) override
     {
         if (paused || !skin)
             return;
         if (skin->card)
             ctx.FillRoundedRect(bounds(0), skin->radius, skin->background);
         skin->RenderMeters(ctx);
+        if (editing) {
+            auto guide = D2D1::ColorF(0xbfc4ff, .85f);
+            for (float x : {0.f, w / 2, w - 1}) ctx.FillRoundedRect({x, 0, x+1, h}, 0, guide);
+            for (float y : {0.f, h / 2, h - 1}) ctx.FillRoundedRect({0, y, w, y+1}, 0, guide);
+        }
         if (hover >= 0)
         {
             auto duration = skin->prefs.hoverDurationMs();

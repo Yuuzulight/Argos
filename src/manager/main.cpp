@@ -256,13 +256,28 @@ void SpawnWidget(SkinEntry& entry) {
         widget->positionLocked = state.locked;
         SetTopmost(widget->Handle(), state.topmost);
     }
-    widget->snap = [self = widget.get()](POINT p) { return SnapDrag(*self, p); };
-    widget->onMoved = Save;
+    auto dragStarted = std::make_shared<bool>(false);
+    widget->snap = [self = widget.get(), dragStarted](POINT p) {
+        if (!*dragStarted && g_manager->panel.edit.enabled) {
+            EditMode::Layout before;
+            for (auto& pair : g_activeWidgets) {
+                RECT r{};
+                if (!GetWindowRect(pair.second->Handle(), &r)) return SnapDrag(*self, p);
+                before.push_back(r);
+            }
+            g_manager->panel.edit.history.push_back(std::move(before));
+            *dragStarted = true;
+        }
+        return SnapDrag(*self, p);
+    };
+    widget->onMoved = [dragStarted] { *dragStarted = false; Save(); };
     widget->SetClickThrough(clickThrough);
     widget->SetSkin(std::move(loaded.skin),entry.name,g_manager->Handle());
+    widget->editing = g_manager->panel.edit.enabled;
     widget->PlaceOnMonitor(g_monitors, monitorIndex, x, y);
     widget->Render();
     widget->SetUpdateTimer(static_cast<UINT>(intervalMs));
+    g_manager->panel.edit.history.clear();
     g_activeWidgets[entry.iniPath] = std::move(widget);
 }
 
@@ -276,6 +291,7 @@ void SyncWidgetsToEntries() {
         auto entryIt = std::find_if(g_entries.begin(), g_entries.end(),
             [&](const SkinEntry& e) { return e.iniPath == it->first; });
         if (entryIt == g_entries.end() || !entryIt->enabled) {
+            g_manager->panel.edit.history.clear();
             it = g_activeWidgets.erase(it);
         } else {
             ++it;
@@ -365,7 +381,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
 
     ManagerWindow manager;
-    if (!manager.Create(L"Argos Manager", 400, 100, 320, 400, false)) return 1;
+    if (!manager.Create(L"Argos Manager", CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(920, GetDpiForSystem(), 96), MulDiv(680, GetDpiForSystem(), 96), false)) return 1;
     g_manager = &manager;
     manager.onToggleRequested = [](size_t index) { ToggleSkin(index); };
     manager.onRefreshRequested = []() { RefreshSkins(); };
@@ -378,10 +394,66 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
     manager.onBuildWidgetMenu = BuildWidgetMenu;
     manager.onWidgetCommand = WidgetCommand;
-    wchar_t names[4096]{};
-    DWORD nameLength = GetEnvironmentVariableW(L"ARGOS_GAME_PROCESSES", names, 4096);
-    std::wstring games = nameLength && nameLength < 4096 ? names : L"ffxiv_dx11.exe;MonsterHunterWilds.exe";
-    g_game.Poll(games);
+    auto& panel = manager.panel;
+    panel.create(manager.Handle(), (custom ? fs::path(g_skinsDir) : g_statePath.parent_path()) / L"settings.ini");
+    RegisterHotKey(manager.Handle(), 1, MOD_WIN | MOD_ALT | MOD_NOREPEAT, 'E');
+    panel.layout = [&](int command) {
+        if (command == SettingsPanel::Edit) {
+            for (auto& pair : g_activeWidgets) {
+                pair.second->editing = panel.edit.enabled;
+                pair.second->Render();
+            }
+            return;
+        }
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        if (!GetMonitorInfoW(MonitorFromWindow(manager.Handle(), MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        EditMode::Layout positions, defaults;
+        EditMode::ProfileCursor cursor;
+        for (auto& pair : g_activeWidgets) {
+            RECT r{};
+            if (!GetWindowRect(pair.second->Handle(), &r)) return;
+            positions.push_back(r);
+            auto origin = pair.second->DefaultPosition();
+            LONG width = r.right - r.left, height = r.bottom - r.top;
+            LONG x = monitor.rcWork.left + origin.x, y = monitor.rcWork.top + origin.y;
+            if (command == SettingsPanel::Profile) {
+                auto placed = cursor.place(monitor.rcWork, panel.model.applied().profile, width, height);
+                if (!placed) {
+                    // The full layout is staged before any widget moves.
+                    MessageBoxW(manager.Handle(), L"These widgets do not fit on this screen. Positions are unchanged.",
+                                L"Argos layout", MB_OK | MB_ICONINFORMATION);
+                    return;
+                }
+                defaults.push_back(*placed);
+                continue;
+            }
+            x = std::clamp(x, monitor.rcWork.left, std::max(monitor.rcWork.left, monitor.rcWork.right - width));
+            y = std::clamp(y, monitor.rcWork.top, std::max(monitor.rcWork.top, monitor.rcWork.bottom - height));
+            defaults.push_back({x, y, x + r.right - r.left, y + r.bottom - r.top});
+        }
+        if (command == SettingsPanel::Back) {
+            if (!panel.edit.undo(positions) || positions.size() != g_activeWidgets.size()) return;
+        } else if (command == SettingsPanel::Rescue) {
+            EditMode::Layout areas;
+            for (auto& display : EnumerateMonitors()) {
+                MONITORINFO info{sizeof(info)};
+                if (!GetMonitorInfoW(display.handle, &info)) return;
+                areas.push_back(info.rcWork);
+            }
+            if (areas.empty()) return;
+            panel.edit.rescue(positions, monitor.rcWork, areas);
+        }
+        else panel.edit.restoreDefaultSkin(positions, defaults);
+        size_t i = 0;
+        for (auto& pair : g_activeWidgets) {
+            auto r = positions[i++];
+            if (command == SettingsPanel::Rescue || command == SettingsPanel::Back)
+                pair.second->SetBounds(r);
+            else pair.second->SetPosition(r.left, r.top);
+        }
+        Save();
+    };
+    g_game.Poll(panel.model.applied().processes());
     SkinWatcher watcher(g_skinsDir);
     RefreshSkins(); // initial scan
     manager.StartTray(startup, hidden);
@@ -390,12 +462,13 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (panel.popup.translate(msg)) continue;
         if (msg.message == WM_RBUTTONUP && ShowWidgetMenu(msg.hwnd)) continue;
         if (!msg.hwnd && msg.message == WM_TIMER && msg.wParam == poll) {
             auto now = GetTickCount64();
             if (now >= nextGameCheck) {
                 nextGameCheck = now + 2000;
-                if (g_game.Poll(games)) {
+                if (g_game.Poll(panel.model.applied().processes())) {
                     SetTimer(nullptr, poll, g_game.paused ? 2000 : 50, nullptr);
                     for (auto& pair : g_activeWidgets) pair.second->Pause(g_game.paused);
                     if (!g_game.paused) {
@@ -424,6 +497,14 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             continue;
         }
         if(msg.hwnd==manager.Handle() && msg.message==WM_APP+78) RefreshSkins();
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && IsChild(manager.Handle(), msg.hwnd)) {
+            int id = GetDlgCtrlID(msg.hwnd);
+            if (id >= SettingsPanel::Calendar && id <= SettingsPanel::System) {
+                panel.command(id, BN_CLICKED);
+                continue;
+            }
+        }
+        if (IsChild(manager.Handle(), msg.hwnd) && IsDialogMessageW(manager.Handle(), &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

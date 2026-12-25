@@ -111,6 +111,22 @@ void LayeredWindow::SetClickThrough(bool enabled) {
     SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, ex);
 }
 
+void LayeredWindow::SetBounds(RECT bounds) {
+    int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+    if (width <= 0 || height <= 0) return;
+    if (!SetWindowPos(m_hwnd, nullptr, bounds.left, bounds.top, width, height,
+                      SWP_NOZORDER | SWP_NOACTIVATE)) return;
+    // UpdateLayeredWindow presents the backing surface size on every frame.
+    m_screenX = bounds.left;
+    m_screenY = bounds.top;
+    if (width != m_widthPx || height != m_heightPx) {
+        m_widthPx = width;
+        m_heightPx = height;
+        if (!m_context.Resize(width, height, m_dpi)) return;
+    }
+    Render();
+}
+
 void LayeredWindow::SetPosition(int screenX, int screenY) {
     m_screenX = screenX;
     m_screenY = screenY;

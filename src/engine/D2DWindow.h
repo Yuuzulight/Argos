@@ -9,8 +9,7 @@ namespace argos {
 // D2DContext's HWND render-target mode -- for app-level UI like the
 // manager (design spec section 8), as opposed to LayeredWindow's
 // borderless, always-on-top, per-pixel-alpha widgets (design spec section
-// 5). Fixed-size only for v1 (no WS_THICKFRAME/WS_MAXIMIZEBOX) -- a short,
-// non-resizable skin list needs no resizable-layout logic.
+// 5). The client area is resizable.
 class D2DWindow {
 public:
     D2DWindow();

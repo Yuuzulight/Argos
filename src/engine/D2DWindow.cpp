@@ -30,7 +30,7 @@ bool D2DWindow::Create(const wchar_t* title, int screenX, int screenY, int width
     m_widthPx = widthPx;
     m_heightPx = heightPx;
 
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
     RECT rect{ 0, 0, widthPx, heightPx };
     AdjustWindowRect(&rect, style, FALSE);
 
