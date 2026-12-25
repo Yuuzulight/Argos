@@ -22,6 +22,13 @@ int main()
     assert(copy.load(path) && copy.live().processes() == L"two.exe" && copy.live().theme == 3);
     copy.toggle(0);
     assert(!copy.apply(path / L"missing") && copy.applied().processes() == L"two.exe");
+    std::ofstream(path)
+        << "; custom settings\n[Appearance]\nTheme=1\n\nScale=103\nTint=98\n[Layout]\nProfile=1\n[Gaming]\n";
+    assert(!m.load(path) && m.strip()->line == 5 && m.strip()->field == L"Appearance.Scale" &&
+           m.strip()->target == L"Scale" && !m.canApply());
+    assert(m.live().theme == 3 && m.live().scale == 200);
+    m.revert();
+    assert(m.canApply() && !m.add(L"../test.exe"));
     std::filesystem::remove(path);
     EditMode edit;
     edit.toggle();

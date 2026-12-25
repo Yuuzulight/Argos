@@ -56,8 +56,9 @@ class ManagerV2Model
         return n.size() > 4 && n.size() <= 255 && n.front() != L' ' && n.find_first_of(L"<>:/\\|?*\";") == n.npos &&
                std::none_of(n.begin(), n.end(), [](wchar_t c) { return c < 32; }) &&
                !_wcsicmp(n.c_str() + n.size() - 4, L".exe") &&
-               std::none_of(p.games.begin(), p.games.end(),
-                            [&](auto &g) { return !_wcsicmp(n.c_str(), g.name.c_str()); });
+               std::none_of(p.games.begin(), p.games.end(), [&](auto &g) {
+                   return CompareStringOrdinal(n.c_str(), -1, g.name.c_str(), -1, TRUE) == CSTR_EQUAL;
+               });
     }
     bool fail(int line, std::wstring field, std::wstring expected, std::wstring target)
     {
@@ -191,17 +192,27 @@ class ManagerV2Model
                              number(l->Find("Profile"))))
         {
             error = next.error;
+            auto section = error->target == L"Layout" ? l : a;
+            auto key = error->target == L"Layout" ? L"Profile" : error->target;
+            error->line = 0;
+            for (size_t i = 0; i < section->entries.size(); i++)
+            {
+                auto &name = section->entries[i].first;
+                if (std::wstring(name.begin(), name.end()) == key)
+                    error->line = section->lines[i];
+            }
             return false;
         }
         for (auto &[key, v] : g->entries)
         {
             if (key != "App" || v.size() < 3 || v[1] != ',' || (v[0] != '0' && v[0] != '1'))
-                return bad(int(8 + next.preview.games.size()));
+                return bad(g->lines[next.preview.games.size()]);
             wchar_t name[256]{};
             int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, v.data() + 2, int(v.size() - 2), name, 255);
             if (!next.add(std::wstring(name, len)))
             {
                 error = next.error;
+                error->line = g->lines[next.preview.games.size()];
                 return false;
             }
             next.preview.games.back().enabled = v[0] == '1';
