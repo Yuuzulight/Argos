@@ -78,3 +78,15 @@ README and skin format guide. The Windows workflow builds, tests and
 packages on pull requests and main. Manual runs and the `v1.0.0` tag also
 upload the ZIP as an Actions artifact for review. Publishing a GitHub
 release is a separate step.
+
+### Optional desktop bar
+
+Run `argos_bar.exe` separately to reserve the top edge of the primary monitor.
+The default is Acrylic and always-on-top. Use `--mica` or `--solid` for
+material and `--normal` or `--bottom` for window order. Right-click any
+pill to quit and release the reservation. Click the volume or media pill
+to toggle mute or playback. Scroll over it to step volume or skip tracks.
+
+The bar draws through a software Direct2D DC. Windows controls final DWM
+composition and whether glass effects are visible. High Contrast uses opaque
+system colors. Unavailable sources and pills too wide to fit are omitted.

@@ -54,12 +54,15 @@ target_include_directories(argos_skin_registry_test PRIVATE src)
 add_library(argos_skin STATIC
     src/skin/IniParser.cpp
     src/skin/Skin.cpp
+    src/measures/Desktop.cpp
+    src/measures/WindowsDesktop.cpp
+    src/measures/Media.cpp
     src/measures/Gpu.cpp
     src/measures/Measure.cpp
     src/meters/Meter.cpp
 )
 target_include_directories(argos_skin PUBLIC src)
-target_link_libraries(argos_skin PUBLIC argos_engine dxgi advapi32)
+target_link_libraries(argos_skin PUBLIC argos_engine dxgi windowsapp iphlpapi ole32 advapi32)
 
 add_executable(argos_skin_demo WIN32
     src/demo/skin_demo.cpp
@@ -85,6 +88,14 @@ if(MSVC)
   set_target_properties(argos_manager PROPERTIES
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
 endif()
+
+add_executable(argos_bar WIN32 src/appbar/main.cpp)
+target_link_libraries(argos_bar PRIVATE argos_skin shell32 dwmapi uxtheme)
+if(MSVC)
+  set_target_properties(argos_bar PROPERTIES
+      LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
+endif()
+install(TARGETS argos_bar RUNTIME DESTINATION .)
 
 enable_testing()
 add_executable(argos_features_test src/FeaturesTest.cpp)
@@ -112,7 +123,13 @@ target_include_directories(argos_canvas_test PRIVATE src)
 
 add_executable(argos_phase2_test src/skin/Phase2Test.cpp)
 target_link_libraries(argos_phase2_test PRIVATE argos_skin uiautomationcore oleaut32)
-foreach(test IN ITEMS argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_desktop_test src/measures/DesktopTest.cpp src/measures/Desktop.cpp)
+target_include_directories(argos_desktop_test PRIVATE src)
+
+add_executable(argos_appbar_test src/appbar/AppBarTest.cpp)
+target_include_directories(argos_appbar_test PRIVATE src)
+
+foreach(test IN ITEMS argos_appbar_test argos_desktop_test argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()
