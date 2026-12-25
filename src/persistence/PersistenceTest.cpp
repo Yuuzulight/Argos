@@ -49,9 +49,53 @@ void TestStartup() {
     assert(run.writes == 2 && run.removes == 2);
 }
 
+void TestProfile(const fs::path& root) {
+    auto path = root / "profile.ini";
+    Profile first;
+    assert(first.Open(path));
+    first.widgets[L"Clock"] = { true, 1, 123, 456 };
+    assert(first.SaveChanges());
+
+    // Unlock before the first toggle. A partial session must never replace the file.
+    HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    assert(lock != INVALID_HANDLE_VALUE);
+    Profile blocked;
+    assert(!blocked.Open(path));
+    CloseHandle(lock);
+    blocked.widgets[L"CPU"].enabled = true;
+    assert(!blocked.SaveChanges());
+    assert(!blocked.SaveOnExit(true));
+    Profile restarted;
+    assert(restarted.Open(path));
+    assert(restarted.widgets.size() == 1 && restarted.widgets.at(L"Clock").x == 123);
+
+    // Retry after disabling the last widget and after clearing the whole profile.
+    for (bool clear : { false, true }) {
+        lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+        assert(lock != INVALID_HANDLE_VALUE);
+        if (clear) restarted.widgets.clear();
+        else restarted.widgets.at(L"Clock").enabled = false;
+        assert(!restarted.SaveChanges());
+        assert(!restarted.SaveOnExit(false));
+        CloseHandle(lock);
+        assert(LoadState(path)->at(L"Clock").enabled == !clear);
+        assert(restarted.SaveOnExit(false));
+        auto saved = LoadState(path);
+        assert(saved && saved->empty() == clear);
+        if (!clear) assert(!saved->at(L"Clock").enabled && saved->at(L"Clock").x == 123);
+    }
+
+    std::ofstream(path) << "[broken";
+    assert(!blocked.Open(path));
+    assert(!blocked.SaveChanges());
+    assert(!LoadState(path));
+    fs::remove(path);
+}
+
 void TestState(const fs::path& root) {
     auto path = root / "state.ini";
-    assert(!LoadState(path));
+    assert(LoadState(path)->empty());
     State state{ { L"Clock", { true, 2, -25, 83, true, false } },
                  { L"\u6642]", {} } };
     assert(SaveState(path, state));
@@ -99,6 +143,7 @@ int main() {
     TestStartup();
     auto root = fs::temp_directory_path() / ("argos-state-" + std::to_string(GetCurrentProcessId()));
     assert(fs::create_directory(root));
+    TestProfile(root);
     TestState(root);
     fs::remove_all(root);
 }

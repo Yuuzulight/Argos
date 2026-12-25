@@ -2,7 +2,7 @@
 #include "skin/IniParser.h"
 #include <windows.h>
 #include <charconv>
-#include <fstream>
+#include <string>
 
 using namespace argos;
 namespace fs = std::filesystem;
@@ -39,9 +39,24 @@ bool Flag(const IniSection& section, const char* key, bool& value) {
 }
 
 std::optional<State> argos::LoadState(const fs::path& path) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) return std::nullopt;
-    auto ini = ParseIni(input, kMaxWidgets);
+    // Classify the open itself. A separate existence check can race a lock.
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) return State{};
+        return std::nullopt;
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 || size.QuadPart > kMaxIniBytes) {
+        CloseHandle(file);
+        return std::nullopt;
+    }
+    std::string data(static_cast<size_t>(size.QuadPart), '\0');
+    DWORD count = 0;
+    bool ok = ReadFile(file, data.data(), static_cast<DWORD>(data.size()), &count, nullptr);
+    CloseHandle(file);
+    if (!ok || count != data.size()) return std::nullopt;
+    auto ini = ParseIni(data, kMaxWidgets);
     if (!ini.Ok()) return std::nullopt;
 
     State state;
@@ -91,4 +106,25 @@ bool argos::SaveState(const fs::path& path, const State& state) {
         return true;
     DeleteFileW(temp.c_str());
     return false;
+}
+
+bool Profile::Open(const fs::path& path) {
+    m_path = path;
+    auto loaded = LoadState(path);
+    m_writable = loaded.has_value();
+    m_dirty = false;
+    widgets = std::move(loaded).value_or(State{});
+    return m_writable;
+}
+
+bool Profile::SaveChanges() {
+    // An incomplete startup snapshot remains unsafe even after unlock.
+    if (!m_writable) return false;
+    m_dirty = !SaveState(m_path, widgets);
+    return !m_dirty;
+}
+
+bool Profile::SaveOnExit(bool hasActiveWidgets) {
+    if (!hasActiveWidgets && !m_dirty) return true;
+    return SaveChanges();
 }

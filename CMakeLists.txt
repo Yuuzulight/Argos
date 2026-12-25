@@ -92,6 +92,7 @@ target_include_directories(argos_persistence_test PRIVATE src)
 
 add_executable(argos_seed_skins_test
     src/persistence/SeedSkinsTest.cpp
+    src/manager/SkinRegistry.cpp
     src/persistence/SeedSkins.cpp
 )
 target_include_directories(argos_seed_skins_test PRIVATE src)

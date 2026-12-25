@@ -1,4 +1,5 @@
 #include "persistence/SeedSkins.h"
+#include "manager/SkinRegistry.h"
 #include <windows.h>
 #include <string>
 #include <cassert>
@@ -17,7 +18,14 @@ int main() {
         fs::create_directories(source / name);
         std::ofstream(source / name / "skin.ini") << name;
     }
+    // Simulate a previous process dying between copy and publication.
+    auto stale = argos::SeedStage(target, L"Clock", GetCurrentProcessId() + 1);
+    assert(fs::create_directory(stale));
+    std::ofstream(stale / "skin.ini") << "partial";
+    assert(argos::ScanSkinsDirectory(target.wstring())->empty());
     assert(argos::SeedSkins(source, target));
+    auto scan = argos::ScanSkinsDirectory(target.wstring());
+    assert(scan && scan->size() == 4 && fs::exists(stale / "skin.ini"));
     assert(!fs::exists(target / "Extra"));
     for (auto name : { "CPU", "RAM", "Clock", "Disk" }) {
         std::string value;

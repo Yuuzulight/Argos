@@ -35,7 +35,7 @@ std::wstring DefaultSkinsDir() {
     return result;
 }
 
-State g_state;
+Profile g_profile;
 fs::path g_statePath;
 
 void Log(const std::string& message) {
@@ -57,14 +57,14 @@ void CaptureWidgets() {
             p.y -= g_monitors[index].rect.top;
         }
         bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        g_state[entry.name] = { true, index, static_cast<int>(p.x), static_cast<int>(p.y),
+        g_profile.widgets[entry.name] = { true, index, static_cast<int>(p.x), static_cast<int>(p.y),
                                 widget.IsClickThrough(), topmost };
     }
 }
 
 void Save() {
     CaptureWidgets();
-    if (!g_statePath.empty() && !SaveState(g_statePath, g_state))
+    if (!g_statePath.empty() && !g_profile.SaveChanges())
         Log("Could not save state.ini");
 }
 
@@ -141,8 +141,8 @@ void SpawnWidget(SkinEntry& entry) {
     int x = loaded.skin->widget.x;
     int y = loaded.skin->widget.y;
     bool clickThrough = loaded.skin->widget.clickThrough;
-    auto saved = g_state.find(entry.name);
-    if (saved != g_state.end()) {
+    auto saved = g_profile.widgets.find(entry.name);
+    if (saved != g_profile.widgets.end()) {
         const auto& state = saved->second;
         monitorIndex = state.monitor;
         x = state.x;
@@ -198,8 +198,8 @@ void RefreshSkins() {
     for (auto& entry : g_entries) {
         auto it = oldTimes.find(entry.iniPath);
         if (it == oldTimes.end()) {
-            auto saved = g_state.find(entry.name);
-            entry.enabled = saved != g_state.end() && saved->second.enabled;
+            auto saved = g_profile.widgets.find(entry.name);
+            entry.enabled = saved != g_profile.widgets.end() && saved->second.enabled;
         }
         bool changed = it != oldTimes.end() &&
                        CompareFileTime(&it->second, &entry.lastWriteTime) != 0;
@@ -218,7 +218,7 @@ void ToggleSkin(size_t index) {
     if (index >= g_entries.size()) return;
     CaptureWidgets();
     auto& entry = g_entries[index];
-    if (entry.enabled) g_state[entry.name].enabled = false;
+    if (entry.enabled) g_profile.widgets[entry.name].enabled = false;
     entry.enabled = !entry.enabled;
     SyncWidgetsToEntries();
     Save();
@@ -250,9 +250,8 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         g_statePath = fs::path(g_skinsDir).parent_path() / L"state.ini";
         if (!SeedSkins(fs::path(exe).parent_path() / L"skins", g_skinsDir))
             Log("Could not install all bundled skins");
-        auto saved = LoadState(g_statePath);
-        if (saved) g_state = std::move(*saved);
-        else if (fs::exists(g_statePath, ec)) Log("Could not load state.ini");
+        if (!g_profile.Open(g_statePath))
+            Log("Could not load state.ini. Saving disabled until a successful restart.");
     }
 
     ManagerWindow manager;
@@ -262,9 +261,10 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     manager.onRefreshRequested = []() { RefreshSkins(); };
 
     manager.onSave = []() {
-        // Changes are also saved immediately. Don't overwrite an unreadable
-        // profile with an empty snapshot on a failed initial scan.
-        if (!g_activeWidgets.empty()) Save();
+        if (g_statePath.empty()) return;
+        CaptureWidgets();
+        if (!g_profile.SaveOnExit(!g_activeWidgets.empty()))
+            Log("Could not save state.ini on exit");
     };
     manager.onBuildWidgetMenu = BuildWidgetMenu;
     manager.onWidgetCommand = WidgetCommand;

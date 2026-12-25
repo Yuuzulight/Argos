@@ -28,6 +28,9 @@ outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
   and topmost settings in `%LOCALAPPDATA%\Argos\state.ini`. Saved settings
   override skin defaults. Exit and move the file aside to reset. Check
   `argos.log` in the same directory for load and save errors.
+  If startup cannot read the file, changes stay in memory for that session.
+  Unlock or repair the file and restart to resume saving. After a successful
+  load, Argos retries failed writes on exit even with no widgets enabled.
 - Start at login is opt-in. It sets the `Argos` value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` to the quoted
   executable path plus `--tray`. Toggle it off before moving or removing

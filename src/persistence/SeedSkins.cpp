@@ -4,6 +4,11 @@
 
 namespace fs = std::filesystem;
 
+fs::path argos::SeedStage(const fs::path& root, const wchar_t* name, unsigned long processId) {
+    auto parent = (root / L"..").lexically_normal();
+    return parent / (std::wstring(L".seed-") + name + L"-" + std::to_wstring(processId));
+}
+
 bool argos::SeedSkins(const fs::path& bundle, const fs::path& root) {
     std::error_code ec;
     fs::create_directories(root, ec);
@@ -15,8 +20,7 @@ bool argos::SeedSkins(const fs::path& bundle, const fs::path& root) {
 
         // Publish a complete folder without replacing anything created
         // concurrently. A missing source must remain retryable next run.
-        auto stage = root / (std::wstring(L".seed-") + name + L"-" +
-                             std::to_wstring(GetCurrentProcessId()));
+        auto stage = SeedStage(root, name, GetCurrentProcessId());
         if (!fs::create_directory(stage, ec)) {
             complete = false;
             continue;
