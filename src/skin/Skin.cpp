@@ -1,25 +1,12 @@
 #include "skin/Skin.h"
 #include "skin/IniParser.h"
 #include <fstream>
-#include <sstream>
 #include <map>
 #include <cstdlib>
 
 using namespace argos;
 
 namespace {
-
-std::string ReadFile(const std::wstring& path, bool& ok) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        ok = false;
-        return "";
-    }
-    std::ostringstream ss;
-    ss << file.rdbuf();
-    ok = true;
-    return ss.str();
-}
 
 int ReadInt(const IniSection& section, const char* key, int fallback) {
     const std::string* v = section.Find(key);
@@ -37,16 +24,18 @@ bool ReadBool(const IniSection& section, const char* key, bool fallback) {
 SkinLoadResult argos::LoadSkin(const std::wstring& iniPath, D2DContext& ctx) {
     SkinLoadResult result;
 
-    bool readOk = false;
-    std::string text = ReadFile(iniPath, readOk);
-    if (!readOk) {
+    std::ifstream file(iniPath, std::ios::binary);
+    if (!file) {
         result.error = "could not open skin file";
         return result;
     }
 
-    IniParseResult parsed = ParseIni(text);
+    IniParseResult parsed = ParseIni(file);
     if (!parsed.Ok()) {
-        result.error = "line " + std::to_string(parsed.error->line) + ": " + parsed.error->message;
+        if (parsed.error->line > 0) {
+            result.error = "line " + std::to_string(parsed.error->line) + ": ";
+        }
+        result.error += parsed.error->message;
         return result;
     }
 

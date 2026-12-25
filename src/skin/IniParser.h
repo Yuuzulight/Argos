@@ -1,4 +1,5 @@
 #pragma once
+#include <iosfwd>
 #include <string>
 #include <vector>
 #include <optional>
@@ -39,6 +40,12 @@ struct IniParseResult {
         return nullptr;
     }
 };
+
+inline constexpr size_t kMaxIniBytes = 1024 * 1024;
+inline constexpr size_t kMaxIniLineBytes = 16 * 1024; // excludes LF or CRLF
+
+// Stream read and file size errors use line zero.
+IniParseResult ParseIni(std::istream& input);
 
 // Parses INI-style text: `[Section]` headers, `key=value` entries, full-line
 // `;` or `#` comments, blank lines ignored (every line is trimmed of
