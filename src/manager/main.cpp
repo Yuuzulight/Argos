@@ -456,6 +456,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (panel.popup.translate(msg)) continue;
         if (msg.message == WM_RBUTTONUP && ShowWidgetMenu(msg.hwnd)) continue;
         if (!msg.hwnd && msg.message == WM_TIMER && msg.wParam == poll) {
             auto now = GetTickCount64();

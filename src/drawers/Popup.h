@@ -8,6 +8,35 @@ namespace argos::drawers
 class Popup
 {
     HWND hwnd{};
+    HWND buttons[3]{};
+    void invoke(int i)
+    {
+        if (!motion.open || kind != Kind::Media || i < 0 || i >= 3)
+            return;
+        INPUT input[2]{};
+        for (auto &event : input)
+        {
+            event.type = INPUT_KEYBOARD;
+            event.ki.wVk = WORD(Media::controls[i].key);
+        }
+        input[1].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(2, input, sizeof(INPUT));
+    }
+    void arrangeButtons()
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            float y = 152 * scale - layout.scroll;
+            if (kind != Kind::Media || y + 44 * scale <= 0 || y >= h)
+            {
+                ShowWindow(buttons[i], SW_HIDE);
+                continue;
+            }
+            SetWindowPos(buttons[i], nullptr, int((margin + (102 + 56 * i) * factor()) * dpi), int((margin + y) * dpi),
+                         int(44 * factor() * dpi), int(44 * scale * dpi),
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+        }
+    }
     D2DContext ctx;
     DrawerController motion;
     DrawerLayout layout{};
@@ -49,7 +78,17 @@ class Popup
             return DefWindowProcW(window, msg, key, lp);
         switch (msg)
         {
+        case WM_COMMAND:
+            if (HIWORD(key) == BN_CLICKED)
+                self->invoke(int(LOWORD(key)) - 1);
+            return 0;
+        case WM_ACTIVATE:
+            if (LOWORD(key) == WA_INACTIVE)
+                self->close(false);
+            return DefWindowProcW(window, msg, key, lp);
         case WM_KILLFOCUS:
+            if (IsChild(window, (HWND)key))
+                return 0;
             self->close(false);
             return 0;
         case WM_CLOSE:
@@ -120,19 +159,9 @@ class Popup
             media.scrub((x - 16) / 328);
         else if (kind == Kind::Media && y >= 152 && y < 196)
         {
-            int keys[] = {VK_MEDIA_PREV_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_NEXT_TRACK};
             for (int i = 0; i < 3; ++i)
                 if (x >= 102 + i * 56 && x < 146 + i * 56)
-                {
-                    INPUT input[2]{};
-                    for (auto &event : input)
-                    {
-                        event.type = INPUT_KEYBOARD;
-                        event.ki.wVk = WORD(keys[i]);
-                    }
-                    input[1].ki.dwFlags = KEYEVENTF_KEYUP;
-                    SendInput(2, input, sizeof(INPUT));
-                }
+                    invoke(i);
         }
         draw();
     }
@@ -150,6 +179,7 @@ class Popup
         }
         if (alpha == 1 && motion.open)
             KillTimer(hwnd, 1);
+        arrangeButtons();
         ctx.BeginDraw();
         auto target = ctx.DrawingTarget();
         target->SetTransform(D2D1::Matrix3x2F::Translation(margin, margin));
@@ -212,6 +242,9 @@ class Popup
                       media.duration > 0 ? time(media.elapsed) + L" / " + time(media.duration) : L"--:-- / --:--");
                 ctx.FillBar({16, 132, 344, 138}, media.duration > 0 ? float(media.elapsed) / media.duration : 0,
                             color(theme.accent), color(0x626575));
+                for (int i = 0; i < 3; ++i)
+                    if (GetFocus() == buttons[i])
+                        ctx.FillRoundedRect({102.f + 56 * i, 193, 146.f + 56 * i, 196}, 1, color(theme.accent));
                 label(102, 152, 44, 44, L"|<");
                 label(158, 152, 44, 44, L"> ||");
                 label(214, 152, 44, 44, L">|");
@@ -243,6 +276,34 @@ class Popup
         if (IsWindow(hwnd))
             DestroyWindow(hwnd);
     }
+    bool translate(const MSG &msg)
+    {
+        if (!motion.open || kind != Kind::Media || msg.message != WM_KEYDOWN ||
+            (msg.hwnd != hwnd && !IsChild(hwnd, msg.hwnd)))
+            return false;
+        int focused = msg.hwnd == hwnd ? -1 : GetDlgCtrlID(msg.hwnd) - 1;
+        if (msg.wParam == VK_ESCAPE)
+        {
+            close(true);
+            return true;
+        }
+        if (msg.wParam == VK_TAB)
+        {
+            bool reverse = GetKeyState(VK_SHIFT) < 0;
+            int i = focused < 0 ? (reverse ? 2 : 0) : (focused + (reverse ? 2 : 1)) % 3;
+            layout.wheel(layout.maxScroll);
+            arrangeButtons();
+            SetFocus(buttons[i]);
+            draw();
+            return true;
+        }
+        int i = Media::command(int(msg.wParam), focused);
+        if (i < 0)
+            return false;
+        if (!(msg.lParam & (1LL << 30)))
+            invoke(i);
+        return true;
+    }
     void show(HWND button, Kind type, int preset)
     {
         if (motion.open)
@@ -260,6 +321,11 @@ class Popup
             if (!hwnd)
                 return;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)this);
+            // Standard push buttons provide UI Automation names and Invoke via the Windows proxy.
+            for (int i = 0; i < 3; ++i)
+                buttons[i] =
+                    CreateWindowExW(0, L"BUTTON", Media::controls[i].name, WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON, 0, 0,
+                                    0, 0, hwnd, (HMENU)(INT_PTR)(i + 1), wc.hInstance, nullptr);
         }
         RECT pill{};
         MONITORINFO info{sizeof(info)};

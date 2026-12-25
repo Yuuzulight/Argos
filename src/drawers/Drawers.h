@@ -159,6 +159,22 @@ struct Media
         PlayPause,
         Next
     };
+    struct Transport
+    {
+        const wchar_t *name;
+        int key;
+    };
+    static constexpr Transport controls[] = {{L"Previous", 0xb1}, {L"Play/Pause", 0xb3}, {L"Next", 0xb0}};
+    static int command(int key, int focused)
+    {
+        if (key == 37)
+            return 0;
+        if (key == 39)
+            return 2;
+        if (key == 13 || key == 32)
+            return focused >= 0 && focused < 3 ? focused : 1;
+        return -1;
+    }
     std::wstring title, artist;
     int elapsed = 0, duration = 0;
     void scrub(float fraction)

@@ -27,6 +27,15 @@ int main()
     Calendar century({2100, 1, 31});
     century.month(1);
     assert(century.selected.day == 28);
+    assert(Media::command(37, -1) == 0 && Media::command(39, -1) == 2);
+    assert(Media::command(32, -1) == 1 && Media::command(27, 1) == -1);
+    const wchar_t *names[] = {L"Previous", L"Play/Pause", L"Next"};
+    int keys[] = {0xb1, 0xb3, 0xb0};
+    for (int i = 0; i < 3; ++i)
+    {
+        assert(Media::command(13, i) == i && Media::command(32, i) == i);
+        assert(std::wstring(Media::controls[i].name) == names[i] && Media::controls[i].key == keys[i]);
+    }
     Media media;
     media.duration = 300;
     media.scrub(.5f);
