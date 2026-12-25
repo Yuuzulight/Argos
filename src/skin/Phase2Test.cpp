@@ -91,18 +91,31 @@ void fixture()
     assert(fs::create_directory(dir));
     assert(fs::create_directory(dir / "Card"));
     auto path = dir / "Card" / "skin.ini";
-    std::ofstream(dir / "theme.ini") << "[Theme]\nPreset=Tokyo Night\nspace=7\nalias=@space\n";
+    std::ofstream(dir / "theme.ini") << "[Theme]\nPreset=Tokyo Night\nspace=7\nalias=@space\nalignment=Sideways\n";
     std::ofstream(path)
         << "[Widget]\nLayout=VStack\nGap=@alias\nBackground=zzzzzzzz\n"
            "OnClick=copy-text:hello\nOnMiddleClick=toggle-lock\nOnScrollUp=reload-skin\nOnScrollDown=cmd.exe\n"
-           "[gap]\nMeter=Spacer\nH=10\n[gap2]\nMeter=Spacer\nH=5\n";
+           "ClickThrough=yesplease\nAutoSize=maybe\nAlign=@alignment\n"
+           "[gap]\nMeter=Spacer\nH=10\nOnClick=reload-skin:calc\n[gap2]\nMeter=Spacer\nH=5\n";
     Mock mock;
     D2DContext context; // factories only, no render target or window
     auto result = LoadSkin(path.wstring(), context, mock);
-    assert(result.skin && result.diagnostics.size() == 1);
+    assert(result.skin && result.diagnostics.size() == 6);
     auto d = result.diagnostics.front();
     assert(d.file == path.wstring() && d.line == 4 && d.key == "Background" && !d.fatal);
+    auto checkWarning = [&](size_t index, int line, const char *key, const char *reason) {
+        auto &warning = result.diagnostics.at(index);
+        assert(warning.file == path.wstring() && !warning.fatal && warning.line == line && warning.key == key);
+        assert(warning.reason.find(reason) != std::string::npos);
+    };
+    checkWarning(1, 8, "OnScrollDown", "action");
+    checkWarning(2, 9, "ClickThrough", "boolean");
+    checkWarning(3, 10, "AutoSize", "boolean");
+    checkWarning(4, 11, "Align", "alignment");
+    checkWarning(5, 15, "OnClick", "action");
     auto &skin = *result.skin;
+    assert(skin.actions[3].empty() && skin.meters.at(0)->actions[0].empty());
+    assert(!skin.widget.clickThrough && skin.align == Align::Start && skin.frame.h == 0);
     assert(skin.prefs.reduced && skin.prefs.scale == 1.5f && skin.layout(context).h == 22);
     assert(skin.prefs.hoverDurationMs() == 0);
     Preferences normal{false, false, 1};

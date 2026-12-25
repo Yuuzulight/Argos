@@ -13,6 +13,11 @@ struct Registry
 {
     using Handler = std::function<void(std::string)>;
     std::map<std::string, Handler> callbacks;
+    static bool validBuiltin(const std::string &action)
+    {
+        return action == "toggle-skin" || action == "reload-skin" || action == "open-skin-folder" ||
+               action == "toggle-lock" || action == "copy-text" || action.rfind("copy-text:", 0) == 0;
+    }
     bool dispatch(const std::string &action, bool execute = true) const
     {
         auto split = action.find(':');

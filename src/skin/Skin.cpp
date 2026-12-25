@@ -123,9 +123,6 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
                 warn("unknown key");
             if (!seen.insert(key).second)
                 warn("duplicate key ignored");
-            if (key == "Align" && value.find('@') == value.npos && value != "Start" && value != "End" &&
-                value != "Stretch" && value != "Center")
-                warn("unknown alignment");
             auto expanded = Expand(value, vars);
             if (!expanded)
             {
@@ -139,6 +136,23 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
             }
             value = *expanded;
             remaining -= value.size();
+            if (key == "Align" && value != "Start" && value != "Center" && value != "End" && value != "Stretch")
+            {
+                warn("invalid alignment, using Start");
+                value = "Start";
+            }
+            if ((key == "AutoSize" || key == "ClickThrough") && value != "0" && value != "1" && value != "true" &&
+                value != "True" && value != "false" && value != "False")
+            {
+                warn("expected boolean 0, 1, true or false");
+                value = key == "AutoSize" ? "1" : "0";
+            }
+            for (auto event : events)
+                if (key == event && !Registry::validBuiltin(value))
+                {
+                    warn("unknown action or invalid argument, binding disabled");
+                    value.clear();
+                }
             if (key == "Color" || key == "FillColor" || key == "TrackColor" || key == "Background")
             {
                 auto token = key == "Color"        ? "text"
