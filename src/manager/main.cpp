@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 #include "engine/MonitorUtil.h"
+#include "engine/Snap.h"
 #include "manager/ManagerWindow.h"
 #include "manager/SkinRegistry.h"
 #include "manager/SkinWidgetWindow.h"
@@ -171,6 +172,26 @@ bool ShowWidgetMenu(HWND hwnd) {
     return false;
 }
 
+POINT SnapDrag(const SkinWidgetWindow& widget, POINT p) {
+    RECT current{};
+    if (!GetWindowRect(widget.Handle(), &current)) return p;
+    RECT proposed{ p.x, p.y, p.x + current.right - current.left, p.y + current.bottom - current.top };
+    MONITORINFO monitor{ sizeof(MONITORINFO) };
+    if (!GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &monitor)) return p;
+    auto bounds = [](RECT r) {
+        return Bounds{ int(r.left), int(r.top), int(r.right), int(r.bottom) };
+    };
+    std::vector<Bounds> siblings;
+    for (const auto& pair : g_activeWidgets) {
+        RECT rect{};
+        if (pair.second.get() != &widget && GetWindowRect(pair.second->Handle(), &rect))
+            siblings.push_back(bounds(rect));
+    }
+    auto result = SnapPosition(bounds(proposed), bounds(monitor.rcWork), siblings,
+                               widget.Dpi(), (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+    return { result.x, result.y };
+}
+
 // Loads entry.iniPath and, on success, creates and shows its widget
 // window (added to g_activeWidgets); on failure, marks the entry failed
 // and leaves it out of g_activeWidgets. Always leaves entry.enabled
@@ -217,6 +238,7 @@ void SpawnWidget(SkinEntry& entry) {
         widget->positionLocked = state.locked;
         SetTopmost(widget->Handle(), state.topmost);
     }
+    widget->snap = [self = widget.get()](POINT p) { return SnapDrag(*self, p); };
     widget->onMoved = Save;
     widget->SetClickThrough(clickThrough);
     widget->SetSkin(std::move(loaded.skin));

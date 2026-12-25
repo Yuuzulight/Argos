@@ -14,6 +14,8 @@ namespace argos {
 // widget itself") -- no drag code needed here.
 class SkinWidgetWindow : public LayeredWindow {
 public:
+    std::function<POINT(POINT)> snap;
+    POINT DragPosition(POINT p) override { return snap ? snap(p) : p; }
     std::function<void()> onMoved;
     void OnDragFinished() override { if (onMoved) onMoved(); }
 

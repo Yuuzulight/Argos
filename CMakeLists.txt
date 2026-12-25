@@ -15,6 +15,7 @@ add_library(argos_engine STATIC
     src/engine/D2DContext.cpp
     src/engine/LayeredWindow.cpp
     src/engine/MonitorUtil.cpp
+    src/engine/Snap.cpp
     src/engine/D2DWindow.cpp
 )
 target_include_directories(argos_engine PUBLIC src)
@@ -99,7 +100,10 @@ add_executable(argos_seed_skins_test
 )
 target_include_directories(argos_seed_skins_test PRIVATE src)
 
-foreach(test IN ITEMS argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_snap_test src/engine/Snap.cpp src/engine/SnapTest.cpp)
+target_include_directories(argos_snap_test PRIVATE src)
+
+foreach(test IN ITEMS argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()

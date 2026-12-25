@@ -153,8 +153,9 @@ LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         if (m_dragging && (wParam & MK_LBUTTON)) {
             POINT cursor;
             GetCursorPos(&cursor);
-            SetPosition(m_dragStartWindow.x + (cursor.x - m_dragStartCursor.x),
-                        m_dragStartWindow.y + (cursor.y - m_dragStartCursor.y));
+            auto p = DragPosition({ m_dragStartWindow.x + cursor.x - m_dragStartCursor.x,
+                                    m_dragStartWindow.y + cursor.y - m_dragStartCursor.y });
+            SetPosition(p.x, p.y);
         }
         return 0;
     case WM_LBUTTONUP:

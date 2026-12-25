@@ -49,6 +49,7 @@ public:
     // needing to know the window's actual pixel size.
     virtual void OnPaint(D2DContext& ctx, float dipWidth, float dipHeight) {}
     virtual void OnDpiChanged(UINT newDpi) {}
+    virtual POINT DragPosition(POINT p) { return p; }
     virtual void OnDragFinished() {}
     virtual void OnTimer() {}
     virtual void OnKeyDown(WPARAM vk) {}

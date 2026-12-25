@@ -20,7 +20,8 @@ renamed or edited INIs. To restore one sample, exit Argos, move its folder
 outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
 
 - Click a row to enable or disable a widget. Drag the widget to move it.
-  Refresh rescans folders and reloads changed files.
+  Edges snap within 10 DIPs of the work area or nearby widgets. Hold Shift
+  while dragging to bypass snapping. Refresh rescans folders and reloads changed files.
 - Right-click a widget to lock its position, toggle click-through or always
   on top, open its INI, reload just that skin, or hide it. The same menu
   remains accessible through the tray when click-through is enabled.
@@ -63,7 +64,7 @@ Ninja is a single-config generator, so `CMAKE_BUILD_TYPE` has to be
 chosen at configure time -- use `Debug` in place of `Release` above for a
 debug build.
 
-The four headless tests cover parsing, directory scans, persistence with
+The five headless tests cover snapping, parsing, directory scans, persistence with
 mocked login settings, and skin installation in temporary directories.
 Assertions remain active in Release. The two demo executables are graphical
 and are excluded from CTest and the package.
