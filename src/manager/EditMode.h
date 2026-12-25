@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <optional>
 #include <vector>
 #include <windows.h>
 namespace argos
@@ -32,21 +33,31 @@ struct EditMode
     }
     struct ProfileCursor
     {
-        LONG offset = 12;
-        POINT place(RECT work, int profile, LONG width, LONG height)
+        static constexpr LONG gap = 12;
+        LONG along = gap, across = gap, widest = 0;
+
+        // Vertical profiles form columns. The horizontal bar uses the same
+        // packing rule with the axes exchanged to form rows.
+        std::optional<RECT> place(RECT work, int profile, LONG width, LONG height)
         {
-            POINT p{profile == 1 ? work.right - width - 12 : work.left + 12, work.top + 12};
-            if (profile == 2)
-            {
-                p.x = work.left + offset;
-                offset += width + 12;
+            if (width <= 0 || height <= 0) return std::nullopt;
+            const bool row = profile == 2;
+            const LONG length = row ? width : height, breadth = row ? height : width;
+            const LONG limit = row ? work.right - work.left : work.bottom - work.top;
+            const LONG span = row ? work.bottom - work.top : work.right - work.left;
+            if (length > limit - gap || breadth > span - across) return std::nullopt;
+
+            if (length > limit - along) {
+                if (breadth > span - across - widest - gap) return std::nullopt;
+                across += widest + gap;
+                along = gap;
+                widest = 0;
             }
-            else
-            {
-                p.y = work.top + offset;
-                offset += height + 12;
-            }
-            return p;
+            const LONG x = profile == 1 ? work.right - across - width : work.left + (row ? along : across);
+            const LONG y = work.top + (row ? across : along);
+            widest = (std::max)(widest, breadth);
+            along += length + gap;
+            return RECT{x, y, x + width, y + height};
         }
     };
     void rescue(Layout &current, RECT fallback, const Layout &areas = {})

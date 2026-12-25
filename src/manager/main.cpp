@@ -417,9 +417,15 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             LONG width = r.right - r.left, height = r.bottom - r.top;
             LONG x = monitor.rcWork.left + origin.x, y = monitor.rcWork.top + origin.y;
             if (command == SettingsPanel::Profile) {
-                auto point = cursor.place(monitor.rcWork, panel.model.applied().profile, width, height);
-                x = point.x;
-                y = point.y;
+                auto placed = cursor.place(monitor.rcWork, panel.model.applied().profile, width, height);
+                if (!placed) {
+                    // The full layout is staged before any widget moves.
+                    MessageBoxW(manager.Handle(), L"These widgets do not fit on this screen. Positions are unchanged.",
+                                L"Argos layout", MB_OK | MB_ICONINFORMATION);
+                    return;
+                }
+                defaults.push_back(*placed);
+                continue;
             }
             x = std::clamp(x, monitor.rcWork.left, std::max(monitor.rcWork.left, monitor.rcWork.right - width));
             y = std::clamp(y, monitor.rcWork.top, std::max(monitor.rcWork.top, monitor.rcWork.bottom - height));

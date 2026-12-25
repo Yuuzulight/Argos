@@ -52,10 +52,32 @@ int main()
     assert(!m.apply(path) && !std::filesystem::exists(path));
     RECT primary{0, 0, 1200, 800}, secondary{-800, 20, 0, 600};
     EditMode::ProfileCursor vertical, horizontal;
-    assert(vertical.place(primary, 0, 100, 300).y == 12);
-    assert(vertical.place(primary, 0, 100, 100).y == 324);
-    assert(horizontal.place(primary, 2, 300, 100).x == 12);
-    assert(horizontal.place(primary, 2, 100, 100).x == 324);
+    assert(vertical.place(primary, 0, 100, 300)->top == 12);
+    assert(vertical.place(primary, 0, 100, 100)->top == 324);
+    assert(horizontal.place(primary, 2, 300, 100)->left == 12);
+    assert(horizontal.place(primary, 2, 100, 100)->left == 324);
+    for (int profile : {0, 1})
+    {
+        EditMode::ProfileCursor cursor;
+        auto first = cursor.place(primary, profile, 200, 400);
+        auto second = cursor.place(primary, profile, 150, 390);
+        assert(first && second);
+        auto check = [&](RECT r, LONG left, LONG width, LONG height) {
+            assert(r.left == left && r.top == 12 && r.right - r.left == width && r.bottom - r.top == height);
+            assert(r.left >= primary.left && r.top >= primary.top && r.right <= primary.right &&
+                   r.bottom <= primary.bottom);
+        };
+        check(*first, profile == 0 ? 12 : 988, 200, 400);
+        check(*second, profile == 0 ? 224 : 826, 150, 390);
+        assert(first->right <= second->left || second->right <= first->left);
+    }
+    EditMode::ProfileCursor mixedWidths, full;
+    assert(mixedWidths.place(primary, 0, 300, 200));
+    assert(mixedWidths.place(primary, 0, 100, 200));
+    assert(mixedWidths.place(primary, 0, 150, 400)->left == 324);
+    assert(full.place(primary, 0, 900, 400));
+    assert(!full.place(primary, 0, 300, 390));
+    assert(full.place(primary, 0, 100, 376)->bottom == 800);
     EditMode edit;
     EditMode::Layout mixed = {{-700, 40, -600, 100}, {-900, 0, 20, 650}, {3000, 0, 4500, 900}};
     edit.rescue(mixed, primary, {primary, secondary});
