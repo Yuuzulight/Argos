@@ -15,6 +15,9 @@
 #include "manager/SkinRegistry.h"
 #include "manager/SkinWidgetWindow.h"
 
+#include "gaming/Throttle.h"
+#include "watcher/SkinWatcher.h"
+
 using namespace argos;
 namespace fs = std::filesystem;
 
@@ -24,6 +27,7 @@ std::wstring g_skinsDir;
 std::vector<SkinEntry> g_entries;
 std::vector<MonitorInfo> g_monitors;
 std::map<std::wstring, std::unique_ptr<SkinWidgetWindow>> g_activeWidgets; // keyed by iniPath
+Throttle g_game;
 ManagerWindow* g_manager = nullptr;
 
 std::wstring DefaultSkinsDir() {
@@ -106,6 +110,23 @@ void BuildWidgetMenu(HMENU menu) {
 
 void ToggleSkin(size_t index);
 
+void ReloadWidget(SkinEntry& entry, SkinWidgetWindow& widget) {
+    // Retain the existing window and settings on a failed edit.
+    auto loaded = LoadSkin(entry.iniPath, widget.Context());
+    entry.loadFailed = !loaded.skin;
+    entry.loadError = loaded.error;
+    if (loaded.skin) {
+        auto interval = loaded.skin->widget.updateIntervalMs;
+        widget.SetSkin(std::move(loaded.skin));
+        if (!g_game.paused) {
+            widget.SetUpdateTimer(interval);
+            widget.OnTimer();
+        }
+    } else {
+        Log(loaded.error);
+    }
+}
+
 void WidgetCommand(UINT command) {
     if (command < kWidgetBase) return;
     size_t index = (command - kWidgetBase) / ActionCount;
@@ -130,18 +151,7 @@ void WidgetCommand(UINT command) {
             Log("Could not open skin file");
         return;
     case ReloadSkin: {
-        // Retain the existing window and settings on a failed edit.
-        auto loaded = LoadSkin(entry.iniPath, widget.Context());
-        entry.loadFailed = !loaded.skin;
-        entry.loadError = loaded.error;
-        if (loaded.skin) {
-            loaded.skin->UpdateMeasures();
-            widget.SetUpdateTimer(loaded.skin->widget.updateIntervalMs);
-            widget.SetSkin(std::move(loaded.skin));
-            widget.Render();
-        } else {
-            Log(loaded.error);
-        }
+        ReloadWidget(entry, widget);
         g_manager->SetEntries(g_entries);
         return;
     }
@@ -264,13 +274,13 @@ void SyncWidgetsToEntries() {
         }
     }
     for (auto& entry : g_entries) {
-        if (entry.enabled && g_activeWidgets.find(entry.iniPath) == g_activeWidgets.end()) {
+        if (!g_game.paused && entry.enabled && g_activeWidgets.find(entry.iniPath) == g_activeWidgets.end()) {
             SpawnWidget(entry);
         }
     }
 }
 
-void RefreshSkins() {
+void RefreshSkins(const SkinWatcher* changes = nullptr) {
     auto fresh = ScanSkinsDirectory(g_skinsDir);
     if (!fresh) return; // Keep the last complete snapshot and all live widgets.
 
@@ -289,11 +299,12 @@ void RefreshSkins() {
             entry.enabled = saved != g_profile.widgets.end() && saved->second.enabled;
         }
         bool changed = it != oldTimes.end() &&
-                       CompareFileTime(&it->second, &entry.lastWriteTime) != 0;
+                       (CompareFileTime(&it->second, &entry.lastWriteTime) != 0 ||
+                        (changes && changes->Changed(entry.iniPath)));
         if (changed && entry.enabled) {
-            // Evict so SyncWidgetsToEntries() below treats it as
-            // missing-and-enabled, which respawns (reloads) it.
-            g_activeWidgets.erase(entry.iniPath);
+            auto live = g_activeWidgets.find(entry.iniPath);
+            if (live == g_activeWidgets.end()) continue;
+            ReloadWidget(entry, *live->second);
         }
     }
 
@@ -307,6 +318,10 @@ void ToggleSkin(size_t index) {
     auto& entry = g_entries[index];
     if (entry.enabled) g_profile.widgets[entry.name].enabled = false;
     entry.enabled = !entry.enabled;
+    if (entry.enabled && g_game.paused) {
+        auto saved = g_profile.widgets.find(entry.name);
+        if (saved != g_profile.widgets.end()) saved->second.enabled = true;
+    }
     SyncWidgetsToEntries();
     Save();
     g_manager->SetEntries(g_entries);
@@ -355,14 +370,41 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
     manager.onBuildWidgetMenu = BuildWidgetMenu;
     manager.onWidgetCommand = WidgetCommand;
-    RefreshSkins();
+    wchar_t names[4096]{};
+    DWORD nameLength = GetEnvironmentVariableW(L"ARGOS_GAME_PROCESSES", names, 4096);
+    std::wstring games = nameLength && nameLength < 4096 ? names : L"ffxiv_dx11.exe;MonsterHunterWilds.exe";
+    g_game.Poll(games);
+    SkinWatcher watcher(g_skinsDir);
+    RefreshSkins(); // initial scan
     manager.StartTray(startup, hidden);
+    UINT_PTR poll = SetTimer(nullptr, 0, g_game.paused ? 2000 : 50, nullptr);
+    ULONGLONG nextGameCheck = GetTickCount64() + 2000;
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.message == WM_RBUTTONUP && ShowWidgetMenu(msg.hwnd)) continue;
+        if (!msg.hwnd && msg.message == WM_TIMER && msg.wParam == poll) {
+            auto now = GetTickCount64();
+            if (now >= nextGameCheck) {
+                nextGameCheck = now + 2000;
+                if (g_game.Poll(games)) {
+                    SetTimer(nullptr, poll, g_game.paused ? 2000 : 50, nullptr);
+                    for (auto& pair : g_activeWidgets) pair.second->Pause(g_game.paused);
+                    if (!g_game.paused) {
+                        SyncWidgetsToEntries();
+                        Save();
+                        g_manager->SetEntries(g_entries);
+                    }
+                }
+            }
+            if (!g_game.paused) {
+                if (watcher.Poll(now)) RefreshSkins(&watcher);
+            }
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    KillTimer(nullptr, poll);
     return 0;
 }

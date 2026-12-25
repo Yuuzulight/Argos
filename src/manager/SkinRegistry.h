@@ -7,10 +7,8 @@
 namespace argos {
 
 // One discovered skin folder under a skins root directory:
-// <root>/<Name>/<some-file>.ini. Per docs/SKIN_FORMAT.md, the config file
-// has no mandated filename -- the first *.ini file found directly inside
-// the folder (alphabetically) is used, matching LoadSkin's "accepts any
-// path" contract.
+// <root>/<Name>/<some-file>.ini. Prefer skin.ini, then the lexically
+// first INI path so directory enumeration order cannot change the selection.
 struct SkinEntry {
     std::wstring name;        // the folder name, e.g. L"Clock"
     std::wstring iniPath;     // full path to the folder's *.ini file

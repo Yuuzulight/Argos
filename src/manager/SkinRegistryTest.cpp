@@ -1,5 +1,6 @@
 #include "manager/SkinRegistry.h"
 #include <cassert>
+#include "watcher/SkinWatcher.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@ int main() {
     fs::create_directories(root / "Clock");
     fs::create_directories(root / "CPU");
     fs::create_directories(root / "Empty"); // no .ini -- must be skipped
+    WriteFile(root / "Clock" / "aaa.ini", "[Other]\n");
     WriteFile(root / "Clock" / "skin.ini", "[Widget]\n");
     WriteFile(root / "CPU" / "cpu.ini", "[Widget]\n"); // non-"skin.ini" name, must still be found
 
@@ -33,6 +35,18 @@ int main() {
         assert(entries[1].name == L"Clock");
         assert(entries[1].iniPath == (root / "Clock" / "skin.ini").wstring());
         assert(!entries[0].enabled && !entries[0].loadFailed);
+
+        // Modify an existing fallback without a create or rename notification.
+        SkinWatcher watcher(root.wstring());
+        WriteFile(entries[0].iniPath, "[Widget]\nX=42\n");
+        bool fired = false;
+        for (int i = 0; i < 200 && !fired; ++i) {
+            Sleep(10);
+            fired = watcher.Poll();
+        }
+        assert(fired);
+        assert(watcher.Changed(entries[0].iniPath));
+        assert(!watcher.Changed(entries[1].iniPath));
     }
 
     // ScanSkinsDirectory on a missing and invalid roots must differ from a valid empty scan.

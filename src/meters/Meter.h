@@ -15,6 +15,7 @@ namespace argos {
 class Meter {
 public:
     virtual ~Meter() = default;
+    virtual void Sample() {}
     virtual void Render(D2DContext& ctx) = 0;
 };
 

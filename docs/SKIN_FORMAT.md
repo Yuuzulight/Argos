@@ -97,3 +97,12 @@ unknown measure/meter class, or a meter's `MeasureName=` pointing at
 nothing — never crashes Argos. The failure reason names the offending
 section or line number; the manager application (a later component) shows
 it next to that skin instead of loading it.
+
+## v1.1 manager and skin options
+
+- Measure=GPUUsage displays percent. GPUTemp displays Celsius and fills at 100 C. VRAMUsage displays used MiB and divides by total VRAM. These use NVML device zero through the system DLL. If unavailable, VRAMUsage can show DXGI local process MiB divided by the process budget on the first supported hardware adapter. Missing readings show N/A and zero fill.
+- Measure=Clock accepts Format=%Y-%m-%d %H:%M:%S or another pattern up to 128 characters using percent directives from aAbBcdHIjmMpSUwWxXyY% (default %H:%M:%S). Output is limited to 511 UTF-16 code units.
+- Meter=Graph (alias Sparkline) uses Samples=60 (2 to 4096). Meter=Arc (aliases Radial and Ring) draws clockwise from noon. Both take MeasureName, FillColor and StrokeWidth=2. Arc also accepts TrackColor.
+- Put Meter=RoundRect before foreground meters for a backdrop. It needs no MeasureName. Use FillColor, CornerRadius=10, BorderColor and BorderWidth=0. All shapes use X/Y/W/H and AARRGGBB colors.
+- The manager watches the skin directory recursively with a 150 ms quiet period. The manager prefers skin.ini and otherwise chooses the lexically first INI path. Saving the selected file refreshes an enabled widget. An invalid edit leaves the previous skin running.
+- Every two seconds the manager checks for D3D fullscreen or a running game. Set ARGOS_GAME_PROCESSES before launch to replace the default semicolon-separated executable names ffxiv_dx11.exe;MonsterHunterWilds.exe. Widgets hide and stop their update timers until both signals clear. Automatic refresh resumes then too.

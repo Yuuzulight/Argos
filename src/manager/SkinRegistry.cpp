@@ -15,10 +15,13 @@ std::optional<std::vector<SkinEntry>> argos::ScanSkinsDirectory(const std::wstri
             if (!dirEntry.is_directory()) continue;
             std::wstring iniPath;
             for (const auto& fileEntry : fs::directory_iterator(dirEntry.path())) {
-                if (fileEntry.is_regular_file() && fileEntry.path().extension() == L".ini") {
-                    iniPath = fileEntry.path().wstring();
+                const auto& path = fileEntry.path();
+                if (!fileEntry.is_regular_file() || _wcsicmp(path.extension().c_str(), L".ini")) continue;
+                if (!_wcsicmp(path.filename().c_str(), L"skin.ini")) {
+                    iniPath = path.wstring();
                     break;
                 }
+                if (iniPath.empty() || path.native() < iniPath) iniPath = path.wstring();
             }
             if (iniPath.empty()) continue;
             SkinEntry entry;

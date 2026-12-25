@@ -1,27 +1,27 @@
 #include "measures/Measure.h"
 #include <windows.h>
 #include <cwchar>
+#include <ctime>
+#include "measures/Gpu.h"
 
 using namespace argos;
 
 namespace {
 
 class ClockMeasure : public Measure {
+    std::wstring format;
+    std::wstring text;
 public:
+    explicit ClockMeasure(std::wstring f) : format(std::move(f)) {}
     void Update() override {
-        GetLocalTime(&m_time);
+        auto now = std::time(nullptr);
+        std::tm local{};
+        wchar_t buf[512]{};
+        text = !localtime_s(&local, &now) && std::wcsftime(buf, 512, format.c_str(), &local)
+            ? buf : L"N/A";
     }
-    std::wstring ValueText() const override {
-        wchar_t buf[16];
-        swprintf_s(buf, L"%02u:%02u:%02u", m_time.wHour, m_time.wMinute, m_time.wSecond);
-        return buf;
-    }
-    double ValueFraction() const override {
-        return 0.0;
-    }
-
-private:
-    SYSTEMTIME m_time{};
+    std::wstring ValueText() const override { return text; }
+    double ValueFraction() const override { return 0; }
 };
 
 class CPUUsageMeasure : public Measure {
@@ -128,8 +128,23 @@ std::wstring argos::ToWide(const std::string& s) {
 
 std::unique_ptr<Measure> argos::CreateMeasure(const std::string& className, const IniSection& config,
                                                std::string& outError) {
+    if (className == "GPUUsage") return NativeGpu(Metric::Usage);
+    if (className == "VRAMUsage") return NativeGpu(Metric::Memory);
+    if (className == "GPUTemp") return NativeGpu(Metric::Temperature);
     if (className == "Clock") {
-        return std::make_unique<ClockMeasure>();
+        auto key = config.Find("Format");
+        auto format = key ? ToWide(*key) : L"%H:%M:%S";
+        // UCRT may invoke its invalid parameter handler on unknown directives.
+        bool valid = !format.empty() && format.size() <= 128 && format.find(L'\0') == std::wstring::npos;
+        for (size_t i = 0; valid && i < format.size(); ++i) {
+            if (format[i] == L'%')
+                valid = ++i < format.size() && std::wcschr(L"aAbBcdHIjmMpSUwWxXyY%", format[i]);
+        }
+        if (!valid) {
+            outError = "invalid Clock Format";
+            return nullptr;
+        }
+        return std::make_unique<ClockMeasure>(format);
     }
     if (className == "CPUUsage") {
         return std::make_unique<CPUUsageMeasure>();
