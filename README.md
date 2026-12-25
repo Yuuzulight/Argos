@@ -100,3 +100,7 @@ in Manager and Apply to follow wallpaper changes. Windows High Contrast takes pr
 The bar draws through a software Direct2D DC. Windows controls final DWM
 composition and whether glass effects are visible. High Contrast uses opaque
 system colors. Unavailable sources and pills too wide to fit are omitted.
+
+## License
+
+Argos is distributed under the [MIT License](LICENSE). Copyright (c) 2026 Mashiron Labs.

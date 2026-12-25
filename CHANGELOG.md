@@ -2,6 +2,8 @@
 
 ## v1.0.0
 
+Argos v1.0.0 is licensed under the [MIT License](LICENSE).
+
 - **Widgets.** The Win32 and Direct2D engine renders transparent, DPI-aware
   widgets from INI files. Start with Clock, CPU, RAM and Disk. Combine text,
   bars, sparklines, arcs and rounded rectangles. Live reload keeps the last
