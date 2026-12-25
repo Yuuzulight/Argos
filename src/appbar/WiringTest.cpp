@@ -1,0 +1,99 @@
+#define NOMINMAX
+#ifdef NDEBUG
+#error Assertions required
+#endif
+#include "Presentation.h"
+#include "drawers/LiveData.h"
+#include "theme/LiveTheme.h"
+#include <cassert>
+
+using namespace argos;
+
+double luminance(const std::string &hex) {
+    auto channel = [&](int pos) {
+        double c = std::stoi(hex.substr(pos, 2), nullptr, 16) / 255.;
+        return c <= .04045 ? c / 12.92 : std::pow((c+.055)/1.055, 2.4);
+    };
+    return .2126*channel(2) + .7152*channel(4) + .0722*channel(6);
+}
+
+int main() {
+    ManagerV2Model model;
+    auto file = std::filesystem::temp_directory_path() /
+        (L"argos-wiring-" + std::to_wstring(GetCurrentProcessId()) + L".ini");
+    assert(model.appearance(4, 100, 100, 0) && model.apply(file));
+    ManagerV2Model bar;
+    assert(bar.load(file) && bar.applied().theme == 4);
+    std::filesystem::remove(file);
+    int calls = 0;
+    chroma::RGBA pixel{230, 100, 140};
+    LiveTheme theme{[&] { ++calls; return chroma::extract(&pixel, 1); }};
+    auto first = theme.tokens(bar.applied().theme, false);
+    theme.notify(WM_SETTINGCHANGE, SPI_GETDESKWALLPAPER);
+    assert(theme.tokens(4, false) == first && calls == 1);
+    pixel = {10, 190, 90};
+    theme.notify(WM_SETTINGCHANGE, SPI_SETDESKWALLPAPER);
+    assert(theme.tokens(4, true).at("bg") == "FF000000" && calls == 1);
+    auto second = theme.tokens(4, false);
+    assert(calls == 2 && theme.preview(4, false).background == (std::stoul(second.at("bg"), nullptr, 16) & 0xffffff));
+    appliedTheme = second;
+    for (auto key : {"bg","surface","border","text","muted","accent","accent_soft"}) {
+        assert(first.at(key) != second.at(key));
+        assert(Expand(std::string("@")+key, Preset("", false)) == second.at(key));
+    }
+    assert(Preset("", true).at("text") == "FFFFFFFF");
+    for (auto &palette : {first, second})
+        for (auto key : {"text","muted","accent"})
+            assert((luminance(palette.at("bg"))+.05)/(luminance(palette.at(key))+.05) >=
+                   (std::string(key) == "accent" ? 3. : 4.5));
+
+    Presentation view;
+    assert(view.mode == Indicators::Numbers && view.layout(1, 16).margin == 8);
+    view.configure(L"--notch --dots");
+    assert(view.layout(2, 32).reservation() == 60 && view.mode == Indicators::Dots);
+    auto pts = outline(20, 100, 2);
+    assert(pts.front().x == 20 && pts.front().y == 0 && pts.back().x == 260);
+    assert(pts[16].x == 40 && pts[16].y == 20 && pts[33].y == 60);
+    assert(pts[8].x > 30 && pts[8].y < 10);
+    for (auto gate : {chrome::Motion{true,false}, chrome::Motion{false,true}}) {
+        view.update(2, true, {});
+        view.frame(60);
+        assert(view.animating() && view.indicator(2).width > 7 && view.indicator(2).width < 24);
+        auto wave = view.vinyl.heights();
+        auto angle = view.vinyl.degrees();
+        view.update(0, true, gate);
+        assert(!view.animating() && view.indicator(0).width == 24 && view.indicator(2).width == 7);
+        view.frame(300);
+        assert(view.vinyl.heights() == wave && view.vinyl.degrees() == angle);
+        view.update(0, false, {});
+        view.frame(300);
+        assert(view.vinyl.heights() == wave && !view.animating());
+    }
+    view.configure(L"--kanji");
+    assert(!view.sculpted);
+    for (unsigned i = 0; i < 5; ++i)
+        assert(view.indicator(i).label == L"\u4e00\u4e8c\u4e09\u56db\u4e94"[i]);
+
+    drawers::LiveData next;
+    next.system.percent = {0, {}, 60, 45, {}};
+    std::vector<Transport> sent;
+    Media song{L"track", L"artist", Playback::Playing, 90, 120,
+        [&](Transport action) { sent.push_back(action); return true; }};
+    next.bind(song);
+    auto painted = next;
+    int replacement = 0;
+    song.send = [&](Transport) { ++replacement; return false; };
+    song.track = L"new";
+    next.bind(song);
+    assert(painted.media.title == L"track" && painted.media.artist == L"artist");
+    assert(painted.media.duration == 120 && painted.media.elapsed == 90);
+    assert(painted.system.value(0) == "0 %" && painted.system.value(1) == "Unavailable");
+    assert(painted.system.value(2) == "60 %" && painted.system.value(3) == "45 %");
+    assert(painted.system.value(4) == "Unavailable");
+    for (int i = 0; i < 3; ++i) assert(painted.invoke(i));
+    assert((sent == std::vector<Transport>{Transport::Prev, Transport::PlayPause, Transport::Next}));
+    assert(!painted.invoke(3) && !replacement);
+    assert(!next.invoke(1) && replacement == 1);
+    next.bind({});
+    assert(!next.invoke(1) && next.media.title.empty() && replacement == 1);
+}
