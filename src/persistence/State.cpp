@@ -61,14 +61,15 @@ std::optional<State> argos::LoadState(const fs::path& path) {
 
     State state;
     for (const auto& section : ini.sections) {
-        if (section.name.compare(0, 5, "Skin:") != 0 || section.entries.size() != 6)
+        if (section.name.compare(0, 5, "Skin:") != 0 || section.entries.size() != (section.Find("Locked") ? 7 : 6))
             return std::nullopt;
         wchar_t name[255];
         int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, section.name.data() + 5,
                                     static_cast<int>(section.name.size() - 5), name, 255);
         std::wstring key(name, n);
         WidgetState w;
-        if (!ValidName(key) || !Flag(section, "Enabled", w.enabled) ||
+        if (!ValidName(key) || (section.Find("Locked") && !Flag(section, "Locked", w.locked)) ||
+             !Flag(section, "Enabled", w.enabled) ||
             !Number(section, "Monitor", w.monitor) || !Number(section, "X", w.x) ||
             !Number(section, "Y", w.y) || !Flag(section, "ClickThrough", w.clickThrough) ||
             !Flag(section, "Topmost", w.topmost) || !ValidPosition(w)) return std::nullopt;
@@ -89,7 +90,7 @@ bool argos::SaveState(const fs::path& path, const State& state) {
         data += "[Skin:" + std::string(bytes, n) + "]\nEnabled=" + std::to_string(w.enabled) +
                 "\nMonitor=" + std::to_string(w.monitor) + "\nX=" + std::to_string(w.x) +
                 "\nY=" + std::to_string(w.y) + "\nClickThrough=" + std::to_string(w.clickThrough) +
-                "\nTopmost=" + std::to_string(w.topmost) + "\n\n";
+                "\nTopmost=" + std::to_string(w.topmost) + "\nLocked=" + std::to_string(w.locked) + "\n\n";
         if (data.size() > kMaxIniBytes) return false;
     }
 

@@ -12,6 +12,7 @@ struct WidgetState {
     int y = 0;
     bool clickThrough = false;
     bool topmost = true;
+    bool locked = false;
 };
 
 // Keys are folder names, never paths to load from disk.

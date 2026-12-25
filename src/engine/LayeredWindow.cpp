@@ -143,6 +143,7 @@ LRESULT CALLBACK LayeredWindow::WndProcStatic(HWND hwnd, UINT msg, WPARAM wParam
 LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_LBUTTONDOWN:
+        if (positionLocked) return 0;
         m_dragging = true;
         GetCursorPos(&m_dragStartCursor);
         m_dragStartWindow = POINT{ m_screenX, m_screenY };

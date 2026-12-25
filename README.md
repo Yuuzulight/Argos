@@ -21,6 +21,9 @@ outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
 
 - Click a row to enable or disable a widget. Drag the widget to move it.
   Refresh rescans folders and reloads changed files.
+- Right-click a widget to lock its position, toggle click-through or always
+  on top, open its INI, reload just that skin, or hide it. The same menu
+  remains accessible through the tray when click-through is enabled.
 - Close hides the manager. Left-click its tray icon to reopen. Right-click
   for Open, Reload, Start at login, per-widget Click through and Always on
   top, or Exit. Turn off click-through before dragging.

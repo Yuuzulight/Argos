@@ -29,6 +29,7 @@ public:
     // Calls OnPaint, then presents via UpdateLayeredWindow.
     void Render();
 
+    bool positionLocked = false;
     void SetClickThrough(bool enabled);
     bool IsClickThrough() const { return m_clickThrough; }
 
