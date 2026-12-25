@@ -10,7 +10,7 @@ standard Win32/Direct2D APIs.
 ## Using the v1.0 portable build
 
 Extract the whole ZIP to a stable folder on Windows 10 or 11 and run
-`argos_manager.exe`. Keep the adjacent `skins` folder. The executable is
+`ArgosManager.exe`. Keep the adjacent `skins` folder. The executable is
 unsigned and SmartScreen may warn on first launch. Verify the source before
 choosing **More info** and **Run anyway**.
 
@@ -41,7 +41,7 @@ outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
   executable path plus `--tray`. Toggle it off before moving or removing
   the program. You can also delete just that value manually. Exit before
   deleting the extracted files. Your local profile remains.
-- Pass a custom directory, e.g. `argos_manager.exe skins`, to preview
+- Pass a custom directory, e.g. `ArgosManager.exe skins`, to preview
   other skins without seeding or reading/writing the default state.
 
 ## Building
@@ -65,7 +65,8 @@ Ninja is a single-config generator, so `CMAKE_BUILD_TYPE` has to be
 chosen at configure time -- use `Debug` in place of `Release` above for a
 debug build.
 
-The five headless tests cover snapping, parsing, directory scans, persistence with
+The 16 headless suites cover desktop data, bar and drawer logic, Chroma,
+Manager settings, pack validation, snapping, parsing, directory scans, persistence with
 mocked login settings, and skin installation in temporary directories.
 Assertions remain active in Release. The two demo executables are graphical
 and are excluded from CTest and the package.
@@ -73,8 +74,8 @@ and are excluded from CTest and the package.
 ## Packaging
 
 From the Release build directory run `cpack -G ZIP -C Release`. The archive
-includes the manager with the static MSVC runtime, four bundled skins,
-README and skin format guide. The Windows workflow builds, tests and
+includes ArgosManager.exe and argos_bar.exe with the static MSVC runtime,
+four starter skins, README, LICENSE, CHANGELOG and the skin format guide. The Windows workflow builds, tests and
 packages on pull requests and main. Manual runs and the `v1.0.0` tag also
 upload the ZIP as an Actions artifact for review. Publishing a GitHub
 release is a separate step.

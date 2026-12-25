@@ -105,7 +105,7 @@ it next to that skin instead of loading it.
 - Meter=Graph (alias Sparkline) uses Samples=60 (2 to 4096). Meter=Arc (aliases Radial and Ring) draws clockwise from noon. Both take MeasureName, FillColor and StrokeWidth=2. Arc also accepts TrackColor.
 - Put Meter=RoundRect before foreground meters for a backdrop. It needs no MeasureName. Use FillColor, CornerRadius=10, BorderColor and BorderWidth=0. All shapes use X/Y/W/H and AARRGGBB colors.
 - The manager watches the skin directory recursively with a 150 ms quiet period. The manager prefers skin.ini and otherwise chooses the lexically first INI path. Saving the selected file refreshes an enabled widget. An invalid edit leaves the previous skin running.
-- Every two seconds the manager checks for D3D fullscreen or a running game. Set ARGOS_GAME_PROCESSES before launch to replace the default semicolon-separated executable names ffxiv_dx11.exe;MonsterHunterWilds.exe. Widgets hide and stop their update timers until both signals clear. Automatic refresh resumes then too.
+- Every two seconds the manager checks for D3D fullscreen or a running game. Edit the game executable list in Manager and choose Apply. Widgets hide and stop their update timers until both signals clear. Automatic refresh resumes then too.
 ## Phase 2A Manager widgets
 
 Omit Layout for the original fixed X/Y canvas. For a single stack, declare
