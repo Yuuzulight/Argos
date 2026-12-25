@@ -68,10 +68,27 @@ endif()
 add_executable(argos_manager WIN32
     src/manager/SkinRegistry.cpp
     src/manager/ManagerWindow.cpp
+    src/persistence/State.cpp
+    src/persistence/AutoStart.cpp
     src/manager/main.cpp
 )
-target_link_libraries(argos_manager PRIVATE argos_skin shell32 ole32)
+target_link_libraries(argos_manager PRIVATE argos_skin shell32 ole32 advapi32)
 if(MSVC)
   set_target_properties(argos_manager PROPERTIES
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
 endif()
+
+enable_testing()
+add_executable(argos_persistence_test
+    src/persistence/PersistenceTest.cpp
+    src/persistence/State.cpp
+    src/skin/IniParser.cpp
+)
+target_include_directories(argos_persistence_test PRIVATE src)
+
+foreach(test IN ITEMS argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+  if(MSVC)
+    target_compile_options(${test} PRIVATE /UNDEBUG)
+  endif()
+  add_test(NAME ${test} COMMAND ${test})
+endforeach()

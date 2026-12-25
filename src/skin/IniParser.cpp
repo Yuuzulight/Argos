@@ -16,7 +16,7 @@ argos::IniParseResult TooLarge() {
 
 }
 
-argos::IniParseResult argos::ParseIni(std::istream& input) {
+argos::IniParseResult argos::ParseIni(std::istream& input, size_t maxSections) {
     std::string text;
     char chunk[8192];
     size_t lineBytes = 0;
@@ -52,11 +52,11 @@ argos::IniParseResult argos::ParseIni(std::istream& input) {
         if (input.bad() || (input.fail() && !input.eof())) {
             return { {}, IniParseError{ 0, "could not read skin file" } };
         }
-        if (input.eof()) return pendingCR ? tooLong() : ParseIni(text);
+        if (input.eof()) return pendingCR ? tooLong() : ParseIni(text, maxSections);
     }
 }
 
-argos::IniParseResult argos::ParseIni(const std::string& text) {
+argos::IniParseResult argos::ParseIni(const std::string& text, size_t maxSections) {
     if (text.size() > kMaxIniBytes) return TooLarge();
     IniParseResult result;
     IniSection* current = nullptr;
@@ -82,6 +82,10 @@ argos::IniParseResult argos::ParseIni(const std::string& text) {
             std::string name = Trim(line.substr(1, line.size() - 2));
             if (name.empty()) {
                 result.error = IniParseError{ lineNumber, "empty section name" };
+                return result;
+            }
+            if (result.sections.size() >= maxSections) {
+                result.error = IniParseError{ lineNumber, "too many sections" };
                 return result;
             }
             if (result.FindSection(name) != nullptr) {

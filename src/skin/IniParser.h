@@ -45,7 +45,7 @@ inline constexpr size_t kMaxIniBytes = 1024 * 1024;
 inline constexpr size_t kMaxIniLineBytes = 16 * 1024; // excludes LF or CRLF
 
 // Stream read and file size errors use line zero.
-IniParseResult ParseIni(std::istream& input);
+IniParseResult ParseIni(std::istream& input, size_t maxSections = kMaxIniBytes);
 
 // Parses INI-style text: `[Section]` headers, `key=value` entries, full-line
 // `;` or `#` comments, blank lines ignored (every line is trimmed of
@@ -55,6 +55,6 @@ IniParseResult ParseIni(std::istream& input);
 // section name -- and reports it via IniParseResult::error rather than
 // throwing: a skin's config is untrusted, hand-edited input, so a bad line
 // is a data problem for the caller to surface, not a crash.
-IniParseResult ParseIni(const std::string& text);
+IniParseResult ParseIni(const std::string& text, size_t maxSections = kMaxIniBytes);
 
 }

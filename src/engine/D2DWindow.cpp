@@ -25,7 +25,7 @@ D2DWindow::~D2DWindow() {
     if (m_hwnd) DestroyWindow(m_hwnd);
 }
 
-bool D2DWindow::Create(const wchar_t* title, int screenX, int screenY, int widthPx, int heightPx) {
+bool D2DWindow::Create(const wchar_t* title, int screenX, int screenY, int widthPx, int heightPx, bool show) {
     RegisterClassOnce();
     m_widthPx = widthPx;
     m_heightPx = heightPx;
@@ -47,7 +47,7 @@ bool D2DWindow::Create(const wchar_t* title, int screenX, int screenY, int width
         return false;
     }
 
-    ShowWindow(m_hwnd, SW_SHOWNORMAL);
+    if (show) ShowWindow(m_hwnd, SW_SHOWNORMAL);
     return true;
 }
 

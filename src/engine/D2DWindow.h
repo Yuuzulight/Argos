@@ -19,7 +19,7 @@ public:
     D2DWindow(const D2DWindow&) = delete;
     D2DWindow& operator=(const D2DWindow&) = delete;
 
-    bool Create(const wchar_t* title, int screenX, int screenY, int widthPx, int heightPx);
+    bool Create(const wchar_t* title, int screenX, int screenY, int widthPx, int heightPx, bool show = true);
     HWND Handle() const { return m_hwnd; }
 
     void Render();
@@ -34,7 +34,7 @@ public:
     static LRESULT CALLBACK WndProcStatic(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 protected:
-    LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    virtual LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     HWND m_hwnd = nullptr;
     D2DContext m_context;
