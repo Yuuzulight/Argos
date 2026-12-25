@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 190" width="760" height="190" role="img" aria-labelledby="title desc">
+  <title id="title">Argos architecture</title>
+  <desc id="desc">Desktop inputs and configuration, native engine capabilities and Windows surfaces.</desc>
+  <style>
+    text { font: 11px Consolas, "Liberation Mono", monospace; fill: #364859 }
+    .label { font-size: 10px; font-weight: bold; letter-spacing: 1.3px; fill: #095da5 }
+    .name { font-size: 12px; font-weight: bold; fill: #172333 }
+  </style>
+  <path d="M235 103.5h14m-5-5 5 5-5 5M489 103.5h14m-5-5 5 5-5 5" fill="none" stroke="#095da5"/>
+  <g transform="translate(0 0)">
+    <text x="11" y="14" class="label">01  INPUTS</text>
+    <rect x=".5" y="24.5" width="232" height="161" rx="6" fill="#f6f8fa" stroke="#bdc9d5"/>
+    <path d="M11 84.5H222" stroke="#bdc9d5"/>
+    <path d="M11 155.5H222" stroke="#bdc9d5"/>
+    <text x="11" y="43" class="name">Argos Chroma</text>
+    <text x="11" y="59">WIC 64x64 &#8594; k-means</text>
+    <text x="11" y="74">WCAG AA contrast tests</text>
+    <text x="11" y="99" class="name">Desktop-Shell Measures</text>
+    <text x="11" y="115">Virtual desktops / GSMTC</text>
+    <text x="11" y="130">NVML/DXGI / Network</text>
+    <text x="11" y="145">Audio / Battery</text>
+    <text x="11" y="172">theme.ini @var / .argos pack API</text>
+  </g>
+  <g transform="translate(252 0)">
+    <text x="11" y="14" class="label">02  ENGINE</text>
+    <rect x=".5" y="24.5" width="234" height="161" rx="6" fill="#eef6ff" stroke="#095da5"/>
+    <path d="M11 72.5H224" stroke="#bdc9d5"/>
+    <path d="M11 153.5H224" stroke="#bdc9d5"/>
+    <text x="11" y="43" class="name">Argos Core Engine</text>
+    <text x="11" y="60">Pure C++17 / Win32 / Direct2D</text>
+    <text x="11" y="89">HStack / VStack / AutoSize</text>
+    <text x="11" y="106">Acrylic / Mica</text>
+    <text x="11" y="123">Gaming auto-throttle</text>
+    <text x="11" y="140">Keyboard + UI Automation</text>
+    <text x="11" y="172">Zero explorer.exe injection</text>
+  </g>
+  <g transform="translate(506 0)">
+    <text x="11" y="14" class="label">03  SURFACES</text>
+    <rect x=".5" y="24.5" width="253" height="161" rx="6" fill="#f6f8fa" stroke="#bdc9d5"/>
+    <path d="M11 86.5H243" stroke="#bdc9d5"/>
+    <path d="M11 128.5H243" stroke="#bdc9d5"/>
+    <text x="11" y="42" class="name">argos_bar</text>
+    <text x="11" y="58">SHAppBarMessage / concave notch</text>
+    <text x="11" y="74">Kanji/dot workspaces / vinyl pill</text>
+    <text x="11" y="102" class="name">Popout Drawers</text>
+    <text x="11" y="118">Calendar / Media / System</text>
+    <text x="11" y="144" class="name">ArgosManager v2</text>
+    <text x="11" y="160">Edit Mode / Apply/Revert</text>
+    <text x="11" y="176">Snap rescue</text>
+  </g>
+</svg>
