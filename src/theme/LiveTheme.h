@@ -19,8 +19,8 @@ struct LiveTheme {
     }
     Tokens tokens(int id, bool high) {
         if (high) id = 3;
-        std::wstring name = managerThemes[id].name;
-        Tokens result = themes.at(id == 4 ? "Argos Indigo" : std::string(name.begin(), name.end()));
+        constexpr const char *names[] = {"Argos Indigo", "Catppuccin Mocha", "Tokyo Night", "High Contrast"};
+        Tokens result = themes.at(names[id == 4 ? 0 : id]);
         result["accent_soft"] = result["accent"];
         if (id == 4) {
             if (!cache) cache = provider();

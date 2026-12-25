@@ -185,8 +185,8 @@ struct Media
 struct System
 {
     static constexpr int meter = 6;
-    static constexpr const char *labels[] = {"CPU", "GPU", "RAM", "Disk"};
-    std::array<std::optional<int>, 4> percent{};
+    static constexpr const char *labels[] = {"CPU", "GPU", "RAM", "Disk", "VRAM"};
+    std::array<std::optional<int>, 5> percent{};
     std::string value(size_t i) const
     {
         auto p = percent.at(i);

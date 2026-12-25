@@ -1,5 +1,5 @@
 #pragma once
-#include "Drawers.h"
+#include "LiveData.h"
 #include "engine/D2DContext.h"
 #include "theme/LiveTheme.h"
 #include <windowsx.h>
@@ -13,6 +13,10 @@ class Popup
     {
         if (!motion.open || kind != Kind::Media || i < 0 || i >= 3)
             return;
+        if (external) {
+            data.invoke(i);
+            return;
+        }
         INPUT input[2]{};
         for (auto &event : input)
         {
@@ -41,31 +45,10 @@ class Popup
     DrawerController motion;
     DrawerLayout layout{};
     Calendar calendar{{2000, 1, 1}};
-    System system;
-    uint64_t previousIdle = 0, previousTotal = 0;
-    void sample()
-    {
-        system = {};
-        FILETIME idle{}, kernel{}, user{};
-        auto ticks = [](FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
-        if (GetSystemTimes(&idle, &kernel, &user))
-        {
-            auto total = ticks(kernel) + ticks(user);
-            if (previousTotal && total > previousTotal)
-            {
-                double busy = 1. - double(ticks(idle) - previousIdle) / (total - previousTotal);
-                system.percent[0] = int(100 * std::clamp(busy, 0., 1.));
-            }
-            previousIdle = ticks(idle);
-            previousTotal = total;
-        }
-        MEMORYSTATUSEX mem{sizeof(mem)};
-        if (GlobalMemoryStatusEx(&mem))
-            system.percent[2] = mem.dwMemoryLoad;
-        ULARGE_INTEGER total{}, free{};
-        if (GetDiskFreeSpaceExW(nullptr, nullptr, &total, &free) && total.QuadPart)
-            system.percent[3] = int(100 - 100. * free.QuadPart / total.QuadPart);
-    }
+    LiveData data;
+    SystemSampler sampler;
+    bool external = false;
+    System &system = data.system;
     Kind kind{};
     Theme theme{};
     float dpi = 1, scale = 1, w = 0, h = 0;
@@ -96,7 +79,10 @@ class Popup
             return 0;
         case WM_TIMER:
             if (key == 2 && self->kind == Kind::System && self->motion.open)
-                self->sample();
+                {
+                    self->sampler.sample();
+                    self->system = self->sampler.system;
+                }
             self->draw();
             return 0;
         case WM_MOUSEWHEEL:
@@ -155,7 +141,7 @@ class Popup
                     calendar.selected.day = cell.day;
             }
         }
-        else if (kind == Kind::Media && media.duration > 0 && y >= 120 && y < 152 && x >= 16 && x <= 344)
+        else if (kind == Kind::Media && !external && media.duration > 0 && y >= 120 && y < 152 && x >= 16 && x <= 344)
             media.scrub((x - 16) / 328);
         else if (kind == Kind::Media && y >= 152 && y < 196)
         {
@@ -251,14 +237,14 @@ class Popup
             }
             else
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 5; i++)
                 {
-                    float y = 16.f + i * 52;
+                    float y = 16.f + i * 41;
                     std::string name = system.labels[i], value = system.value(i);
                     label(16, y, 84, 28, {name.begin(), name.end()});
                     label(200, y, 168, 28, {value.begin(), value.end()});
                     if (system.percent[i])
-                        ctx.FillBar({16, y + 34, 368, y + 40}, *system.percent[i] / 100.f, color(theme.accent),
+                        ctx.FillBar({16, y + 29, 368, y + 35}, *system.percent[i] / 100.f, color(theme.accent),
                                     color(0x626575));
                 }
             }
@@ -270,7 +256,12 @@ class Popup
     }
 
   public:
-    Media media;
+    Media &media = data.media;
+    void publish(const LiveData &next, int preset) {
+        external = true;
+        data = next;
+        recolor(preset);
+    }
     void recolor(int preset) {
         if (motion.open) {
             theme = liveTheme.preview(preset, windowsContrast());
@@ -310,7 +301,7 @@ class Popup
             invoke(i);
         return true;
     }
-    void show(HWND button, Kind type, int preset)
+    void show(HWND button, Kind type, int preset, const RECT *anchor = nullptr, bool gaming = false)
     {
         if (motion.open)
             close(false);
@@ -323,7 +314,7 @@ class Popup
             wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
             RegisterClassW(&wc);
             hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, wc.lpszClassName, L"Argos", WS_POPUP, 0, 0, 0, 0,
-                                   GetParent(button), nullptr, wc.hInstance, nullptr);
+                                   anchor ? button : GetParent(button), nullptr, wc.hInstance, nullptr);
             if (!hwnd)
                 return;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)this);
@@ -342,7 +333,8 @@ class Popup
         SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0);
         BOOL animate = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-        reduced = !animate;
+        if (anchor) pill = *anchor;
+        reduced = !animate || gaming;
         DWORD percent = 100, size = sizeof(percent);
         if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Accessibility", L"TextScaleFactor", RRF_RT_REG_DWORD,
                          nullptr, &percent, &size) != ERROR_SUCCESS)
@@ -362,10 +354,11 @@ class Popup
         SYSTEMTIME now{};
         GetLocalTime(&now);
         calendar = Calendar({now.wYear, now.wMonth, now.wDay});
-        if (kind == Kind::System)
+        if (kind == Kind::System && !external)
         {
-            previousTotal = 0;
-            sample();
+            sampler.previousTotal = 0;
+            sampler.sample();
+            system = sampler.system;
             SetTimer(hwnd, 2, 1000, nullptr);
         }
         motion.key(VK_RETURN, GetTickCount64(), reduced, [button] { SetFocus(button); });

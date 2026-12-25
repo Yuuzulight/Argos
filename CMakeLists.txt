@@ -164,3 +164,4 @@ argos_logic_test(argos_manager_v2_test src/manager/ManagerV2Test.cpp src/skin/In
 argos_logic_test(argos_pack_test src/packs/ThemePackTest.cpp src/skin/IniParser.cpp)
 target_link_libraries(argos_manager PRIVATE argos_chroma)
 target_link_libraries(argos_bar PRIVATE argos_chroma)
+target_link_libraries(argos_manager_v2_test PRIVATE argos_chroma)
