@@ -54,11 +54,12 @@ target_include_directories(argos_skin_registry_test PRIVATE src)
 add_library(argos_skin STATIC
     src/skin/IniParser.cpp
     src/skin/Skin.cpp
+    src/measures/Gpu.cpp
     src/measures/Measure.cpp
     src/meters/Meter.cpp
 )
 target_include_directories(argos_skin PUBLIC src)
-target_link_libraries(argos_skin PUBLIC argos_engine)
+target_link_libraries(argos_skin PUBLIC argos_engine dxgi)
 
 add_executable(argos_skin_demo WIN32
     src/demo/skin_demo.cpp
