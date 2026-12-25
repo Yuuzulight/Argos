@@ -97,7 +97,13 @@ if(MSVC)
 endif()
 install(TARGETS argos_bar RUNTIME DESTINATION .)
 
+add_library(argos_chroma STATIC src/chroma/Palette.cpp src/chroma/Wallpaper.cpp)
+target_link_libraries(argos_chroma PUBLIC windowscodecs ole32 user32)
+target_include_directories(argos_chroma PUBLIC src)
+
 enable_testing()
+add_executable(argos_chroma_test src/chroma/PaletteTest.cpp)
+target_link_libraries(argos_chroma_test PRIVATE argos_chroma)
 add_executable(argos_features_test src/FeaturesTest.cpp)
 target_link_libraries(argos_features_test PRIVATE argos_skin shell32)
 
@@ -129,7 +135,7 @@ target_include_directories(argos_desktop_test PRIVATE src)
 add_executable(argos_appbar_test src/appbar/AppBarTest.cpp)
 target_include_directories(argos_appbar_test PRIVATE src)
 
-foreach(test IN ITEMS argos_appbar_test argos_desktop_test argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+foreach(test IN ITEMS argos_chroma_test argos_appbar_test argos_desktop_test argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()
