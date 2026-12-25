@@ -335,7 +335,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (!self)
         return DefWindowProcW(h, msg, wp, lp);
     if (msg && msg == statsMessage()) {
-        self->passive.receive(wp, lp, GetTickCount64());
+        self->passive.deliver(wp, lp, GetTickCount64());
         return 0;
     }
     if (msg == self->restart) {

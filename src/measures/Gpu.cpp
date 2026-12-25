@@ -138,12 +138,14 @@ std::unique_ptr<Measure> NativeGpu(Metric m)
         [](Metric k) {
             static Nvml nv;
             auto value = nv.read(k);
+            auto sampled = GetTickCount64();
             if (k != Metric::Temperature && statsMessage()) {
                 if (HWND bar = FindWindowW(L"ArgosPills", nullptr)) {
                     int percent = -1;
                     if (value && !value->process && value->maximum > 0)
                         percent = int(std::lround(100 * std::clamp(value->value / value->maximum, 0., 1.)));
-                    PostMessageW(bar, statsMessage(), k == Metric::Memory, percent);
+                    auto msg = StatsMessage::pack(k == Metric::Memory, percent, sampled);
+                    PostMessageW(bar, statsMessage(), msg.header, msg.low);
                 }
             }
             return value;

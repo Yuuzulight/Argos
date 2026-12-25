@@ -84,6 +84,13 @@ int main() {
     assert(stats.read(0, 12) == 0 && stats.read(1, 12) == 82);
     stats.receive(1, -1, 13);
     assert(!stats.read(1, 13) && !stats.read(0, 5011));
+    constexpr ULONGLONG sampled = 0x1fffffffeULL;
+    auto late = StatsMessage::pack(true, 81, sampled);
+    stats.deliver(late.header, late.low, sampled + 5001);
+    assert(!stats.read(1, sampled + 5001));
+    auto fresh = StatsMessage::pack(false, 92, sampled);
+    stats.deliver(fresh.header, fresh.low, sampled + 4999);
+    assert(stats.read(0, sampled + 5000) == 92 && !stats.read(0, sampled + 5001));
     drawers::LiveData next;
     next.system.percent = {0, {}, 60, 45, {}};
     std::vector<Transport> sent;
