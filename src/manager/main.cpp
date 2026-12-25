@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <fstream>
 #include "persistence/State.h"
+#include "persistence/SeedSkins.h"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <algorithm>
@@ -247,6 +248,8 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         fs::create_directories(g_skinsDir, ec);
         if (ec) return 1;
         g_statePath = fs::path(g_skinsDir).parent_path() / L"state.ini";
+        if (!SeedSkins(fs::path(exe).parent_path() / L"skins", g_skinsDir))
+            Log("Could not install all bundled skins");
         auto saved = LoadState(g_statePath);
         if (saved) g_state = std::move(*saved);
         else if (fs::exists(g_statePath, ec)) Log("Could not load state.ini");

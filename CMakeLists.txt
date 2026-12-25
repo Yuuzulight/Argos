@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(Argos LANGUAGES CXX)
+project(Argos VERSION 1.0.0 LANGUAGES CXX)
+
+# Ship a self-contained executable in the portable archive.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(NOT WIN32)
   message(FATAL_ERROR "Argos only builds for Windows.")
@@ -70,6 +73,7 @@ add_executable(argos_manager WIN32
     src/manager/ManagerWindow.cpp
     src/persistence/State.cpp
     src/persistence/AutoStart.cpp
+    src/persistence/SeedSkins.cpp
     src/manager/main.cpp
 )
 target_link_libraries(argos_manager PRIVATE argos_skin shell32 ole32 advapi32)
@@ -86,9 +90,26 @@ add_executable(argos_persistence_test
 )
 target_include_directories(argos_persistence_test PRIVATE src)
 
-foreach(test IN ITEMS argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_seed_skins_test
+    src/persistence/SeedSkinsTest.cpp
+    src/persistence/SeedSkins.cpp
+)
+target_include_directories(argos_seed_skins_test PRIVATE src)
+
+foreach(test IN ITEMS argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()
   add_test(NAME ${test} COMMAND ${test})
 endforeach()
+
+foreach(skin IN ITEMS Clock CPU RAM Disk)
+  configure_file(skins/${skin}/skin.ini skins/${skin}/skin.ini COPYONLY)
+  install(FILES skins/${skin}/skin.ini DESTINATION skins/${skin})
+endforeach()
+install(TARGETS argos_manager RUNTIME DESTINATION .)
+install(FILES README.md DESTINATION .)
+install(FILES docs/SKIN_FORMAT.md DESTINATION docs)
+set(CPACK_GENERATOR ZIP)
+set(CPACK_PACKAGE_FILE_NAME "Argos-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+include(CPack)
