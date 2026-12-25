@@ -1,5 +1,6 @@
 #include "gaming/Throttle.h"
 #include "measures/Gpu.h"
+#include "meters/VisualKind.h"
 #include "watcher/SkinWatcher.h"
 #include <cassert>
 #include <filesystem>
@@ -9,6 +10,9 @@ using namespace argos;
 namespace fs = std::filesystem;
 int main()
 {
+    assert(SelectVisual("Ring") == VisualKind::Arc);
+    assert(SelectVisual("Ring") == SelectVisual("Arc"));
+    assert(SelectVisual("Radial") == VisualKind::Arc);
     int calls = 0;
     std::optional<Reading> primary, secondary;
     auto first = [&](Metric) { return primary; };

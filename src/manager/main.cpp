@@ -280,7 +280,7 @@ void SyncWidgetsToEntries() {
     }
 }
 
-void RefreshSkins() {
+void RefreshSkins(const SkinWatcher* changes = nullptr) {
     auto fresh = ScanSkinsDirectory(g_skinsDir);
     if (!fresh) return; // Keep the last complete snapshot and all live widgets.
 
@@ -299,7 +299,8 @@ void RefreshSkins() {
             entry.enabled = saved != g_profile.widgets.end() && saved->second.enabled;
         }
         bool changed = it != oldTimes.end() &&
-                       CompareFileTime(&it->second, &entry.lastWriteTime) != 0;
+                       (CompareFileTime(&it->second, &entry.lastWriteTime) != 0 ||
+                        (changes && changes->Changed(entry.iniPath)));
         if (changed && entry.enabled) {
             auto live = g_activeWidgets.find(entry.iniPath);
             if (live == g_activeWidgets.end()) continue;
@@ -397,7 +398,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 }
             }
             if (!g_game.paused) {
-                if (watcher.Poll(now)) RefreshSkins();
+                if (watcher.Poll(now)) RefreshSkins(&watcher);
             }
             continue;
         }

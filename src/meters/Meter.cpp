@@ -1,4 +1,5 @@
 #include "meters/Meter.h"
+#include "meters/VisualKind.h"
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
@@ -77,9 +78,9 @@ std::unique_ptr<Meter> argos::CreateMeter(const std::string& className, const In
                                            Measure* measure, D2DContext& ctx, std::string& outError) {
     D2D1_RECT_F bounds = ReadBounds(config);
 
-    if (className == "RoundRect" || className == "Graph" || className == "Sparkline" ||
-        className == "Arc" || className == "Radial") {
-        return std::make_unique<Visual>(className, config, measure, bounds);
+    auto kind = SelectVisual(className);
+    if (kind != VisualKind::None) {
+        return std::make_unique<Visual>(kind, config, measure, bounds);
     }
     if (className == "Text") {
         const std::string* fontName = config.Find("Font");

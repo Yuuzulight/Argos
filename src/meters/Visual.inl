@@ -9,15 +9,15 @@ class Visual final : public Meter
     bool card, arc;
     std::vector<float> samples;
     size_t cursor = 0, count = 0;
-    Visual(const std::string &type, const IniSection &config, Measure *m, D2D1_RECT_F bounds) : source(m), rect(bounds)
+    Visual(VisualKind type, const IniSection &config, Measure *m, D2D1_RECT_F bounds) : source(m), rect(bounds)
     {
         auto number = [&](const char *key, float fallback, float low, float high) {
             auto s = config.Find(key);
             float n = s ? float(std::atof(s->c_str())) : fallback;
             return std::isfinite(n) ? std::clamp(n, low, high) : fallback;
         };
-        card = type == "RoundRect";
-        arc = type == "Arc" || type == "Radial";
+        card = type == VisualKind::Card;
+        arc = type == VisualKind::Arc;
         fill = ReadColor(config, "FillColor", D2D1::ColorF(.3f, .65f, .95f));
         track = ReadColor(config, card ? "BorderColor" : "TrackColor", D2D1::ColorF(1, 1, 1, .15f));
         stroke = card ? number("BorderWidth", 0, 0, 100) : number("StrokeWidth", 2, .1f, 100);

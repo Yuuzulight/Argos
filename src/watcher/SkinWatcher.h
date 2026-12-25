@@ -1,11 +1,14 @@
 #pragma once
 #include <string>
+#include <filesystem>
+#include <set>
 #include <windows.h>
 namespace argos
 {
 class SkinWatcher
 {
     std::wstring root;
+    std::set<std::wstring> pendingPaths, deliveredPaths;
     ULONGLONG retry = 0;
     HANDLE directory = INVALID_HANDLE_VALUE;
     OVERLAPPED io{};
@@ -45,6 +48,13 @@ class SkinWatcher
         }
         CloseHandle(directory);
     }
+    // The last completed batch remains available throughout the manager scan.
+    bool Changed(const std::wstring& registeredPath) const
+    {
+        for (const auto& path : deliveredPaths)
+            if (!_wcsicmp(path.c_str(), registeredPath.c_str())) return true;
+        return false;
+    }
     bool Poll(ULONGLONG now = GetTickCount64())
     {
         if (!pending && now >= retry)
@@ -66,8 +76,10 @@ class SkinWatcher
                     auto &record =
                         *reinterpret_cast<FILE_NOTIFY_INFORMATION *>(reinterpret_cast<BYTE *>(buffer) + offset);
                     std::wstring name(record.FileName, record.FileNameLength / sizeof(wchar_t));
-                    if (!_wcsicmp(name.substr(name.find_last_of(L"\\/") + 1).c_str(), L"skin.ini") ||
-                        record.Action != FILE_ACTION_MODIFIED)
+                    std::filesystem::path path(name);
+                    bool ini = !_wcsicmp(path.extension().c_str(), L".ini");
+                    if (ini) pendingPaths.insert((std::filesystem::path(root) / path).wstring());
+                    if (ini || record.Action != FILE_ACTION_MODIFIED)
                         due = now + 150;
                     if (!record.NextEntryOffset)
                         break;
@@ -80,6 +92,8 @@ class SkinWatcher
         }
         if (!due || now < due)
             return false;
+        deliveredPaths.clear();
+        deliveredPaths.swap(pendingPaths);
         due = 0;
         return true;
     }
