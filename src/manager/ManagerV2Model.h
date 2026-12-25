@@ -24,7 +24,7 @@ struct Game
     std::wstring name;
     bool enabled = true;
 };
-struct Preferences
+struct ManagerPreferences
 {
     int theme = 0, scale = 100, tint = 100, profile = 0;
     std::vector<Game> games;
@@ -48,7 +48,7 @@ struct ErrorStrip
 };
 class ManagerV2Model
 {
-    Preferences saved, preview;
+    ManagerPreferences saved, preview;
     std::optional<std::string> baseline;
     struct Snapshot
     {
@@ -97,7 +97,7 @@ class ManagerV2Model
     }
     std::optional<std::pair<size_t, Game>> removed;
     std::optional<ErrorStrip> error;
-    static bool valid(const Preferences &p, const std::wstring &n)
+    static bool valid(const ManagerPreferences &p, const std::wstring &n)
     {
         return n.size() > 4 && n.size() <= 255 && n.front() != L' ' && n.find_first_of(L"<>:/\\|?*\";") == n.npos &&
                std::none_of(n.begin(), n.end(), [](wchar_t c) { return c < 32; }) &&
@@ -118,11 +118,11 @@ class ManagerV2Model
         saved = preview;
     }
     static constexpr int width = 920, height = 680;
-    const Preferences &live() const
+    const ManagerPreferences &live() const
     {
         return preview;
     }
-    const Preferences &applied() const
+    const ManagerPreferences &applied() const
     {
         return saved;
     }
