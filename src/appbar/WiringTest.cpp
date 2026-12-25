@@ -18,7 +18,55 @@ double luminance(const std::string &hex) {
     return .2126*channel(2) + .7152*channel(4) + .0722*channel(6);
 }
 
+void delayedReopen(bool replacement) {
+    drawers::LocalMedia local;
+    drawers::LiveData data;
+    drawers::PresentedMedia actions;
+    int oldCalls = 0, newCalls = 0, opens = 0;
+    Media a{L"A", L"", Playback::Playing, 5, 100,
+            [&](Transport) { ++oldCalls; return true; },
+            [&](int64_t) { ++oldCalls; return true; }};
+    Media b{L"B", L"", Playback::Paused, 0, 60,
+            [&](Transport t) { ++newCalls; return t == Transport::Next; },
+            [&](int64_t seconds) { ++newCalls; return seconds == 30; }};
+    using Cache = std::optional<Media>;
+    auto first = std::make_shared<Cache>(a);
+    auto second = std::make_shared<Cache>();
+    auto create = [&]() -> Read<Media> {
+        auto cache = ++opens == 1 ? first : second;
+        return [cache] { return *cache; };
+    };
+    auto paint = [&] {
+        local.sample(data, create);
+        actions.commit(data, true);
+    };
+    auto disabled = [&] {
+        assert(data.media.title.empty() && !data.send && !data.seekSeconds);
+        for (int i = 0; i < 3; ++i) assert(!actions.invoke(i));
+        assert(!actions.seek(.5) && oldCalls == 0 && newCalls == 0);
+    };
+    paint();
+    assert(data.media.title == L"A" && data.send && data.seekSeconds);
+    local.close(data, actions);
+    assert(first.use_count() == 1);
+    disabled();
+    paint();
+    disabled();
+    *first = a; // The old request completes after reopen.
+    paint();
+    disabled();
+    *second = replacement ? Cache{b} : Cache{};
+    paint();
+    assert(opens == 2);
+    if (replacement) {
+        assert(data.media.title == L"B" && actions.invoke(2) && actions.seek(.5));
+        assert(newCalls == 2 && oldCalls == 0);
+    } else disabled();
+}
+
 int main() {
+    delayedReopen(true);
+    delayedReopen(false);
     ManagerV2Model model;
     auto file = std::filesystem::temp_directory_path() /
         (L"argos-wiring-" + std::to_wstring(GetCurrentProcessId()) + L".ini");
@@ -122,7 +170,11 @@ int main() {
     std::vector<Transport> sent;
     Media song{L"track", L"artist", Playback::Playing, 90, 120,
         [&](Transport action) { sent.push_back(action); return true; }};
+    std::vector<int64_t> seeks;
+    song.seekSeconds = [&](int64_t seconds) { seeks.push_back(seconds); return true; };
     next.bind(song);
+    song.seekSeconds = {};
+    song.state = Playback::Paused;
     auto painted = next;
     int replacement = 0;
     song.send = [&](Transport) { ++replacement; return false; };
@@ -141,15 +193,23 @@ int main() {
     assert(actions.invoke(1) && sent.size() == 4);
     sent.clear();
     actions.commit(next, false);
+    assert(painted.timeline() == L"Playing   1:30 / 2:00");
+    assert(next.timeline() == L"Paused   1:30 / 2:00");
+    assert(drawers::formatTime(3605) == L"1:00:05" && drawers::formatTime(-1) == L"0:00");
+    assert(actions.seek(-1) && actions.seek(.25) && actions.seek(2));
+    assert(!actions.seek(NAN) && (seeks == std::vector<int64_t>{0, 30, 120}));
     for (int i = 0; i < 3; ++i) assert(actions.invoke(i));
     assert((sent == std::vector<Transport>{Transport::Prev, Transport::PlayPause, Transport::Next}));
     assert(replacement == 0);
     actions.commit(next, true);
     assert(!actions.invoke(1) && replacement == 1);
+    assert(!actions.seek(.5));
     actions.reset();
     actions.commit(painted, false);
     for (int i = 0; i < 3; ++i) assert(!actions.invoke(i));
     assert(sent.size() == 3 && replacement == 1);
     next.bind({});
+    actions.commit(next, true);
+    assert(!actions.seek(.5) && next.timeline() == L"No session   --:-- / --:--");
     assert(!next.invoke(1) && next.media.title.empty() && replacement == 1);
 }

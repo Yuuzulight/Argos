@@ -23,6 +23,7 @@ struct Media {
     Playback state;
     int64_t elapsed, duration;
     SessionControl send; // Captures the exact session that provided this metadata.
+    std::function<bool(int64_t)> seekSeconds{};
 };
 struct Volume {
     int percent;
@@ -100,5 +101,6 @@ class NetworkMeasure : public Source<Snapshot> {
     Text ValueText() const override;
 };
 std::unique_ptr<Measure> DesktopMeasure(const std::string &name);
+Read<Media> NativeMediaReader();
 std::unique_ptr<Measure> NativeMedia();
 } // namespace argos

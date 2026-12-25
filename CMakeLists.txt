@@ -84,7 +84,7 @@ add_executable(argos_manager WIN32
     src/persistence/SeedSkins.cpp
     src/manager/main.cpp
 )
-target_link_libraries(argos_manager PRIVATE argos_skin uiautomationcore oleaut32 shell32 ole32 advapi32)
+target_link_libraries(argos_manager PRIVATE argos_skin comdlg32 uiautomationcore oleaut32 shell32 ole32 advapi32)
 if(MSVC)
   set_target_properties(argos_manager PROPERTIES
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")

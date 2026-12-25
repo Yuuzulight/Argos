@@ -404,6 +404,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     manager.onBuildWidgetMenu = BuildWidgetMenu;
     manager.onWidgetCommand = WidgetCommand;
     auto& panel = manager.panel;
+    panel.skinsRoot = g_skinsDir;
     panel.create(manager.Handle(), (custom ? fs::path(g_skinsDir) : g_statePath.parent_path()) / L"settings.ini");
     RegisterHotKey(manager.Handle(), 1, MOD_WIN | MOD_ALT | MOD_NOREPEAT, 'E');
     panel.layout = [&](int command) {

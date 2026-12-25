@@ -2,16 +2,35 @@
 #include "Drawers.h"
 #include "measures/Desktop.h"
 #include <windows.h>
+#include <cmath>
 
 namespace argos::drawers {
+inline std::wstring formatTime(int seconds) {
+    seconds = (std::max)(0, seconds);
+    auto digits = [](int n) { return (n < 10 ? L"0" : L"") + std::to_wstring(n); };
+    auto minutes = seconds >= 3600 ? std::to_wstring(seconds / 3600) + L":" + digits(seconds / 60 % 60)
+                                   : std::to_wstring(seconds / 60);
+    return minutes + L":" + digits(seconds % 60);
+}
 struct LiveData {
     System system;
     Media media;
     SessionControl send;
+    std::function<bool(int64_t)> seekSeconds;
+    std::wstring status = L"No session";
+    std::wstring timeline() const {
+        return status + L"   " + (media.duration > 0 ? formatTime(media.elapsed) + L" / " + formatTime(media.duration)
+                                                     : L"--:-- / --:--");
+    }
     void bind(const std::optional<argos::Media> &track) {
         media = {};
         send = {};
+        seekSeconds = {};
+        status = L"No session";
         if (!track) return;
+        status = track->state == Playback::Playing ? L"Playing" :
+                 track->state == Playback::Paused ? L"Paused" : L"Stopped";
+        seekSeconds = track->seekSeconds;
         media.title = track->track;
         media.artist = track->artist;
         media.duration = int(std::clamp<int64_t>(track->duration, 0, INT_MAX));
@@ -29,10 +48,31 @@ class PresentedMedia {
     LiveData actionable;
 public:
     void commit(const LiveData &frame, bool presented) {
-        if (presented) actionable.send = frame.send;
+        if (presented) actionable = frame;
     }
-    void reset() { actionable.send = {}; }
+    void reset() { actionable = {}; }
+    bool seek(double fraction) const {
+        auto command = actionable.seekSeconds;
+        int duration = actionable.media.duration;
+        return command && duration > 0 && std::isfinite(fraction) &&
+               command(std::llround(std::clamp(fraction, 0., 1.) * duration));
+    }
     bool invoke(int i) const { return actionable.invoke(i); }
+};
+// Each opening owns a separate async cache. Late completions from a closed
+// drawer can only update the abandoned reader's state.
+class LocalMedia {
+    Read<argos::Media> read;
+public:
+    template<class Factory> void sample(LiveData &data, Factory create) {
+        if (!read) read = create();
+        data.bind(read());
+    }
+    void close(LiveData &data, PresentedMedia &presented) {
+        presented.reset();
+        data.bind({});
+        read = {};
+    }
 };
 struct SystemSampler {
     System system;
