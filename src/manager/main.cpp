@@ -304,6 +304,11 @@ void SyncWidgetsToEntries() {
     }
 }
 void RefreshSkins(const SkinWatcher* changes = nullptr) {
+    auto &panel = g_manager->panel;
+    int preset = panel.model.applied().theme;
+    if (preset) appliedTheme = liveTheme.tokens(preset, windowsContrast());
+    else appliedTheme.reset();
+    panel.popup.recolor(panel.model.live().theme);
     auto fresh = ScanSkinsDirectory(g_skinsDir);
     if (!fresh) return; // Keep the last complete snapshot and all live widgets.
 
@@ -354,6 +359,10 @@ void ToggleSkin(size_t index) {
 }
 
 int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    struct Apartment {
+        HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        ~Apartment() { if (SUCCEEDED(hr)) CoUninitialize(); }
+    } apartment;
     int argc = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return 1;

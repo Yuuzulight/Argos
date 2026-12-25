@@ -112,12 +112,12 @@ void D2DContext::BeginDraw(const D2D1_COLOR_F& clearColor) {
     Target()->Clear(clearColor);
 }
 
-void D2DContext::EndDrawAndPresent(HWND hwnd, int screenX, int screenY) {
+bool D2DContext::EndDrawAndPresent(HWND hwnd, int screenX, int screenY) {
     if (!IsReady()) {
-        return;
+        return false;
     }
     if (FAILED(m_dcRenderTarget->EndDraw())) {
-        return;
+        return false;
     }
 
     POINT ptSrc{ 0, 0 };
@@ -126,8 +126,10 @@ void D2DContext::EndDrawAndPresent(HWND hwnd, int screenX, int screenY) {
     BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
 
     HDC screenDC = GetDC(nullptr);
-    UpdateLayeredWindow(hwnd, screenDC, &ptDst, &size, m_memDC, &ptSrc, 0, &blend, ULW_ALPHA);
+    if (!screenDC) return false;
+    BOOL presented = UpdateLayeredWindow(hwnd, screenDC, &ptDst, &size, m_memDC, &ptSrc, 0, &blend, ULW_ALPHA);
     ReleaseDC(nullptr, screenDC);
+    return presented != FALSE;
 }
 
 bool D2DContext::CreateForHwnd(HWND hwnd, int widthPx, int heightPx, UINT dpi) {

@@ -1,5 +1,9 @@
 #define NOMINMAX
-#include "AppBar.h"
+#include "Presentation.h"
+#include "measures/PassiveStats.h"
+#include "drawers/Popup.h"
+#include "gaming/Throttle.h"
+#include <shlobj.h>
 #include "backdrop/Backdrop.h"
 #include "measures/Desktop.h"
 #include <windowsx.h>
@@ -33,6 +37,21 @@ struct Clock : Measure {
 };
 struct Bar {
     HWND hwnd{};
+    Presentation view;
+    PassiveStats passive;
+    drawers::Popup popup;
+    drawers::SystemSampler sampler;
+    drawers::LiveData pending, visible;
+    Throttle throttle;
+    ManagerPreferences prefs;
+    std::filesystem::path settings;
+    Tokens colors;
+    ULONGLONG lastFrame = 0;
+    void reload() {
+        ManagerV2Model model;
+        if (model.load(settings)) prefs = model.applied();
+        colors = liveTheme.tokens(prefs.theme, finish.contrast);
+    }
     std::unique_ptr<AppBar> bar;
     Layer layer = Layer::AlwaysOnTop;
     Material material = Material::Acrylic;
@@ -48,7 +67,7 @@ struct Bar {
         DesktopMeasure("AudioVolume"), DesktopMeasure("Battery"),   DesktopMeasure("Network"),
         DesktopMeasure("Media")};
     std::vector<Pill> pills, painted;
-    bool arranging = false;
+    bool arranging = false, dirty = false;
     DWRITE_TEXT_METRICS metrics(const Text &text) {
         ComPtr<IDWriteTextLayout> layout;
         DWRITE_TEXT_METRICS result{};
@@ -85,33 +104,56 @@ struct Bar {
             return false;
         font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        geometry = Layout(scale, metrics(L"Ag").height * scale);
+        geometry = view.layout(scale, metrics(L"Ag").height * scale);
         finish = Backdrop(hwnd, material);
         if (!bar->reserve(info.rcMonitor, geometry.reservation(), layer, primary))
             return false;
         update();
         return true;
     }
+    unsigned desktopCount = 0;
     void update() {
         RECT client{};
         GetClientRect(hwnd, &client);
+        reload();
+        throttle.Poll(prefs.processes());
+        BOOL animate = FALSE;
+        if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0)) animate = FALSE;
+        sampler.sample();
+        pending.system = sampler.system;
+        auto now = GetTickCount64();
+        pending.system.percent[1] = passive.read(0, now);
+        pending.system.percent[4] = passive.read(1, now);
+        for (auto &source : sources) source->Update();
+        auto &desktop = static_cast<WorkspaceMeasure *>(sources[1].get())->sample();
+        auto &track = static_cast<MediaMeasure *>(sources[6].get())->sample();
+        pending.bind(track);
+        if (!desktop || desktop->active >= 5 || desktop->active >= desktop->ids.size())
+            desktopCount = 0;
+        else desktopCount = unsigned((std::min)(size_t(5), desktop->ids.size()));
         auto g = geometry;
         int left = g.side, right = client.right - g.side;
         std::vector<Pill> next;
         HRGN mask = CreateRectRgn(0, 0, 0, 0);
-        for (size_t i = 0; i < sources.size(); ++i) {
-            auto *source = sources[i].get();
-            source->Update();
-            Text label = source->ValueText();
+        for (size_t i = 0; i <= sources.size(); ++i) {
+            // Keep the three drawer triggers ahead of optional status pills.
+            constexpr int order[] = {0, 7, 1, 6, 3, 4, 5, 2};
+            int slot = order[i];
+            auto *source = slot == 7 ? nullptr : sources[slot].get();
+            auto cpu = pending.system.value(0);
+            Text label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
             if (label == L"Unavailable")
                 continue;
-            if (i == 2 || i == 6)
+            if (slot == 2 || slot == 6)
                 label = Ellipsize(label, [this](const Text &s) { return metrics(s).width; });
             int width = int(std::ceil(metrics(label).width * scale)) + 2 * g.padding;
+            if (slot == 6) width += int(44 * scale);
+            if (slot == 1 && desktopCount && view.mode != Indicators::Numbers)
+                width = int(scale * (view.mode == Indicators::Dots ? 17 + desktopCount * 14 : desktopCount * 24)) + 2*g.padding;
             if (width > right - left)
                 continue;
-            int x = (i == 1 || i == 2) ? left : right - width;
-            if ((i == 1 || i == 2))
+            int x = (slot == 1 || slot == 2) ? left : right - width;
+            if ((slot == 1 || slot == 2))
                 left += width + g.gap;
             else
                 right -= width + g.gap;
@@ -123,9 +165,41 @@ struct Bar {
             CombineRgn(mask, mask, shape, RGN_OR);
             DeleteObject(shape);
         }
+        if (view.sculpted) {
+            SetRectRgn(mask, 0, 0, 0, 0);
+            auto group = [&](int a, int b) {
+                if (b <= a) return;
+                auto pts = outline(a / scale, (b - a) / scale, scale);
+                HRGN region = CreatePolygonRgn(pts.data(), int(pts.size()), WINDING);
+                CombineRgn(mask, mask, region, RGN_OR);
+                DeleteObject(region);
+            };
+            group(g.side, left - g.gap);
+            group(right + g.gap, client.right - g.side);
+        }
+        bool playing = track && track->state == Playback::Playing &&
+            std::any_of(next.begin(), next.end(), [&](auto &p) { return p.measure == sources[6].get(); });
+        view.update(desktopCount ? unsigned(desktop->active) : 0, playing, {!animate, throttle.paused});
+        if (view.animating()) {
+            if (!lastFrame) lastFrame = GetTickCount64();
+            SetTimer(hwnd, 2, 32, nullptr);
+        } else stopFrames();
+        dirty = true;
         pills.swap(next);
         if (!SetWindowRgn(hwnd, mask, FALSE))
             DeleteObject(mask);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    void stopFrames() {
+        KillTimer(hwnd, 2);
+        lastFrame = 0;
+    }
+    void frame() {
+        if (!lastFrame) return;
+        auto now = GetTickCount64();
+        view.frame(double(now - lastFrame));
+        lastFrame = now;
+        if (!view.animating()) stopFrames();
         InvalidateRect(hwnd, nullptr, FALSE);
     }
     static D2D1_COLOR_F systemColor(int index) {
@@ -146,20 +220,67 @@ struct Bar {
         target->BeginDraw();
         target->Clear(D2D1::ColorF(0, 0.f));
         target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        auto ink = finish.contrast ? systemColor(COLOR_WINDOWTEXT) : D2D1::ColorF(0xf3f6ff);
+        auto color = [&](const char *key, int fallback = COLOR_WINDOWTEXT) -> D2D1_COLOR_F {
+            if (finish.contrast) return systemColor(fallback);
+            return D2D1::ColorF(std::stoul(colors.at(key), nullptr, 16) & 0xffffff);
+        };
+        auto ink = color("text");
+        auto surface = color("surface", COLOR_WINDOW);
+        auto accent = color("accent");
+        if (view.sculpted) target->Clear(color("bg", COLOR_WINDOW));
         for (auto &p : pills) {
             auto r = p.bounds;
             float radius = geometry.radius() - .5f;
             auto shape = D2D1::RoundedRect(
                 D2D1::RectF(r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f), radius, radius);
-            brush->SetColor(finish.contrast ? systemColor(COLOR_WINDOW) : Tint(finish.alpha));
-            target->FillRoundedRectangle(shape, brush.Get());
-            brush->SetColor(finish.contrast ? ink : D2D1::ColorF(0xe1edff, .42f));
-            target->DrawRoundedRectangle(shape, brush.Get(), 1.f);
+            if (!view.sculpted) {
+                surface.a = prefs.theme == 3 ? 1.f : finish.alpha;
+                brush->SetColor(surface);
+                target->FillRoundedRectangle(shape, brush.Get());
+                brush->SetColor(color("border"));
+                target->DrawRoundedRectangle(shape, brush.Get(), 1.f);
+            }
+            auto transform = D2D1::Matrix3x2F::Scale(scale, scale);
+            target->SetTransform(transform);
+            float x = (r.left + geometry.padding) / scale;
+            float y = (r.top + r.bottom) / (2 * scale);
+            if (p.measure == sources[1].get() && desktopCount && view.mode != Indicators::Numbers) {
+                for (unsigned i = 0; i < desktopCount; ++i) {
+                    auto item = view.indicator(i);
+                    float width = float(item.width);
+                    brush->SetColor(item.emphasis >= .5 ? accent : color("muted"));
+                    if (item.label) {
+                        if (item.emphasis >= .5)
+                            target->FillRectangle({x, y+11, x+20, y+13}, brush.Get());
+                        target->DrawText(&item.label, 1, font.Get(), {x, r.top/scale, x+24, r.bottom/scale}, brush.Get());
+                    } else {
+                        target->FillRoundedRectangle({{x,y-3.5f,x+width,y+3.5f},3.5f,3.5f}, brush.Get());
+                    }
+                    x += width + (item.label ? 0 : 7);
+                }
+                target->SetTransform(D2D1::Matrix3x2F::Identity());
+                continue;
+            }
+            if (p.measure == sources[6].get()) {
+                auto center = D2D1::Point2F(x+9, y);
+                target->SetTransform(D2D1::Matrix3x2F::Rotation(float(view.vinyl.degrees()), center) * transform);
+                brush->SetColor(ink);
+                target->FillEllipse({center, 9, 9}, brush.Get());
+                brush->SetColor(color("accent_soft", COLOR_WINDOW));
+                target->FillEllipse({center, 4, 4}, brush.Get());
+                target->FillEllipse({{x+15,y}, 1, 1}, brush.Get());
+                target->SetTransform(transform);
+                brush->SetColor(accent);
+                for (auto height : view.vinyl.heights()) {
+                    float half = float(height / 2);
+                    target->FillRectangle({x+22,y-half,x+24,y+half}, brush.Get());
+                    x += 4;
+                }
+                x += 24;
+            }
             brush->SetColor(ink);
-            target->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale));
             target->DrawText(p.label.c_str(), UINT32(p.label.size()), font.Get(),
-                             D2D1::RectF((r.left + geometry.padding) / scale, r.top / scale,
+                             D2D1::RectF(x, r.top / scale,
                                          r.right / scale, r.bottom / scale),
                              brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             target->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -177,8 +298,12 @@ struct Bar {
         if (buffer)
             ok = SUCCEEDED(EndBufferedPaint(buffer, ok)) && ok;
         // A timer may have sampled a new player before WM_PAINT runs.
-        if (ok)
+        if (ok && dirty) {
             painted = pills;
+            visible = pending;
+            dirty = false;
+            popup.publish(visible, prefs.theme, throttle.paused);
+        }
         EndPaint(hwnd, &ps);
     }
     void action(UINT msg, WPARAM keys, LPARAM pos) {
@@ -190,6 +315,14 @@ struct Bar {
                 int wheel = msg == WM_MOUSEWHEEL ? GET_WHEEL_DELTA_WPARAM(keys) : 0;
                 if (auto audio = dynamic_cast<AudioVolumeMeasure *>(p.measure))
                     audio->control(wheel ? wheel > 0 ? Sound::Up : Sound::Down : Sound::ToggleMute);
+                if (!wheel && (!p.measure || p.measure == sources[0].get() || p.measure == sources[6].get())) {
+                    RECT anchor = p.bounds;
+                    MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT *>(&anchor), 2);
+                    auto kind = !p.measure ? drawers::Kind::System :
+                        p.measure == sources[0].get() ? drawers::Kind::Calendar : drawers::Kind::Media;
+                    popup.show(hwnd, kind, prefs.theme, &anchor, throttle.paused);
+                    break;
+                }
                 if (p.transport)
                     p.transport(wheel ? wheel > 0 ? Transport::Next : Transport::Prev
                                       : Transport::PlayPause);
@@ -201,6 +334,10 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     auto self = reinterpret_cast<Bar *>(GetWindowLongPtrW(h, GWLP_USERDATA));
     if (!self)
         return DefWindowProcW(h, msg, wp, lp);
+    if (msg && msg == statsMessage()) {
+        self->passive.deliver(wp, lp, GetTickCount64());
+        return 0;
+    }
     if (msg == self->restart) {
         self->bar->explorerRestarted();
         PostMessageW(h, refresh, 0, 0);
@@ -211,9 +348,11 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == ABN_POSCHANGED && !self->arranging)
             PostMessageW(h, refresh, 0, 0);
         return 0;
+    case WM_SETTINGCHANGE:
+        liveTheme.notify(msg, wp);
+        [[fallthrough]];
     case WM_DPICHANGED:
     case WM_DISPLAYCHANGE:
-    case WM_SETTINGCHANGE:
     case WM_THEMECHANGED:
     case WM_DWMCOMPOSITIONCHANGED:
         if (!self->arranging || msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE)
@@ -224,11 +363,19 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(h);
         return 0;
     case WM_TIMER:
-        self->update();
+        if (wp == 2) self->frame();
+        else self->update();
         return 0;
     case WM_MOUSEWHEEL:
     case WM_LBUTTONUP:
         self->action(msg, wp, lp);
+        return 0;
+    case WM_MBUTTONUP:
+        if (wp & MK_SHIFT)
+            self->view.mode = Indicators((int(self->view.mode) + 1) % 3);
+        else
+            self->view.sculpted = !self->view.sculpted;
+        PostMessageW(h, refresh, 0, 0);
         return 0;
     case WM_RBUTTONUP:
         DestroyWindow(h);
@@ -248,6 +395,12 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     Bar b;
     Text flags = args;
+    b.view.configure(flags);
+    PWSTR local{};
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
+        b.settings = std::filesystem::path(local) / L"Argos" / L"settings.ini";
+        CoTaskMemFree(local);
+    }
     if (flags.find(L"--normal") != Text::npos)
         b.layer = Layer::Normal;
     if (flags.find(L"--bottom") != Text::npos)
@@ -280,6 +433,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     SetTimer(b.hwnd, 1, 1000, nullptr);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (b.popup.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

@@ -20,8 +20,10 @@ inline const std::map<std::string, Tokens> themes = [] {
     return result;
 }();
 
+inline std::optional<Tokens> appliedTheme;
 inline Tokens Preset(std::string name, bool high)
 {
+    if (!high && appliedTheme) return *appliedTheme;
     if (high)
         name = "High Contrast";
     return themes.at(themes.count(name) ? name : "Argos Indigo");

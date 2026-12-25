@@ -84,8 +84,17 @@ release is a separate step.
 Run `argos_bar.exe` separately to reserve the top edge of the primary monitor.
 The default is Acrylic and always-on-top. Use `--mica` or `--solid` for
 material and `--normal` or `--bottom` for window order. Right-click any
-pill to quit and release the reservation. Click the volume or media pill
-to toggle mute or playback. Scroll over it to step volume or skip tracks.
+pill to quit and release the reservation. Click volume to toggle mute. Scroll over volume or media
+to step volume or skip tracks. Click the clock, CPU or media pill for its drawer.
+The bar passively receives device-wide GPU and VRAM percentages from active
+Argos skin measures. Missing or older than five seconds reads as Unavailable.
+The bar does no GPU polling.
+
+Middle-click to switch between Floating Pills and the 30 DIP concave notch
+(`--notch` at startup). Shift-middle-click cycles Numbers, Morphing Dots and
+Kanji. Use `--dots` or `--kanji` to choose at startup. The bar reads
+`%LOCALAPPDATA%\Argos\settings.ini` every second. Choose Chroma (Wallpaper)
+in Manager and Apply to follow wallpaper changes. Windows High Contrast takes priority.
 
 The bar draws through a software Direct2D DC. Windows controls final DWM
 composition and whether glass effects are visible. High Contrast uses opaque

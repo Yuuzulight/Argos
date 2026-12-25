@@ -78,6 +78,23 @@ struct DrawerController
         return true;
     }
 };
+struct DrawerAccess
+{
+    bool contrast = true, reduced = true;
+    void refresh(DrawerLayout &layout, DrawerController &motion, Kind kind, Rect pill, Rect work,
+                 float scale, bool presetHigh, bool gaming, std::optional<bool> high,
+                 std::optional<bool> animations)
+    {
+        bool failed = !high.has_value() || !animations.has_value();
+        contrast = presetHigh || high.value_or(true);
+        reduced = failed || gaming || !animations.value_or(false);
+        auto scroll = layout.scroll;
+        layout = DrawerLayout::place(kind, pill, work, scale, contrast || failed);
+        layout.wheel(scroll);
+        // Do not replay a snapped opening if animation is enabled again.
+        if (motion.open && reduced) motion.initial = 1;
+    }
+};
 struct Date
 {
     int year, month, day;
@@ -185,8 +202,8 @@ struct Media
 struct System
 {
     static constexpr int meter = 6;
-    static constexpr const char *labels[] = {"CPU", "GPU", "RAM", "Disk"};
-    std::array<std::optional<int>, 4> percent{};
+    static constexpr const char *labels[] = {"CPU", "GPU", "RAM", "Disk", "VRAM"};
+    std::array<std::optional<int>, 5> percent{};
     std::string value(size_t i) const
     {
         auto p = percent.at(i);
