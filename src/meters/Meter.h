@@ -1,5 +1,7 @@
 #pragma once
 #include <memory>
+#include "layout/Stack.h"
+#include "actions/Actions.h"
 #include <string>
 #include "skin/IniParser.h"
 #include "measures/Measure.h"
@@ -14,6 +16,10 @@ namespace argos {
 // its Measure is destroyed.
 class Meter {
 public:
+    D2D1_RECT_F m_bounds{};
+    Bindings actions{};
+    Box requested;
+    virtual Box natural(D2DContext&) { return requested; }
     virtual ~Meter() = default;
     virtual void Sample() {}
     virtual void Render(D2DContext& ctx) = 0;
@@ -25,6 +31,6 @@ public:
 // create their IDWriteTextFormat up front rather than on every frame.
 // Returns nullptr and fills `outError` if `className` isn't one of the two.
 std::unique_ptr<Meter> CreateMeter(const std::string& className, const IniSection& config,
-                                    Measure* measure, D2DContext& ctx, std::string& outError);
+                                    Measure* measure, D2DContext& ctx, std::string& outError,float scale=1);
 
 }

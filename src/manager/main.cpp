@@ -110,14 +110,21 @@ void BuildWidgetMenu(HMENU menu) {
 
 void ToggleSkin(size_t index);
 
+std::string Diagnostics(const SkinLoadResult& loaded) {
+    std::string details;
+    for(auto& d:loaded.diagnostics)
+        details+=fs::path(d.file).u8string()+":"+std::to_string(d.line)+" "+d.key+" "+d.reason+"\n";
+    return details.empty()?loaded.error:details;
+}
+
 void ReloadWidget(SkinEntry& entry, SkinWidgetWindow& widget) {
     // Retain the existing window and settings on a failed edit.
     auto loaded = LoadSkin(entry.iniPath, widget.Context());
     entry.loadFailed = !loaded.skin;
-    entry.loadError = loaded.error;
+    entry.loadError = Diagnostics(loaded);
     if (loaded.skin) {
         auto interval = loaded.skin->widget.updateIntervalMs;
-        widget.SetSkin(std::move(loaded.skin));
+        widget.SetSkin(std::move(loaded.skin),entry.name,g_manager->Handle());
         if (!g_game.paused) {
             widget.SetUpdateTimer(interval);
             widget.OnTimer();
@@ -220,16 +227,17 @@ void SpawnWidget(SkinEntry& entry) {
     }
 
     SkinLoadResult loaded = LoadSkin(entry.iniPath, widget->Context());
+    auto details=Diagnostics(loaded);
     if (!loaded.skin) {
         entry.loadFailed = true;
-        entry.loadError = loaded.error;
+        entry.loadError = details.empty()?loaded.error:details;
         Log(loaded.error);
         entry.enabled = false;
         return; // widget destructs here (goes out of scope), nothing shown
     }
 
     entry.loadFailed = false;
-    entry.loadError.clear();
+    entry.loadError=details;
     loaded.skin->UpdateMeasures();
     int intervalMs = loaded.skin->widget.updateIntervalMs;
     int monitorIndex = loaded.skin->widget.monitorIndex;
@@ -251,7 +259,7 @@ void SpawnWidget(SkinEntry& entry) {
     widget->snap = [self = widget.get()](POINT p) { return SnapDrag(*self, p); };
     widget->onMoved = Save;
     widget->SetClickThrough(clickThrough);
-    widget->SetSkin(std::move(loaded.skin));
+    widget->SetSkin(std::move(loaded.skin),entry.name,g_manager->Handle());
     widget->PlaceOnMonitor(g_monitors, monitorIndex, x, y);
     widget->Render();
     widget->SetUpdateTimer(static_cast<UINT>(intervalMs));
@@ -279,7 +287,6 @@ void SyncWidgetsToEntries() {
         }
     }
 }
-
 void RefreshSkins(const SkinWatcher* changes = nullptr) {
     auto fresh = ScanSkinsDirectory(g_skinsDir);
     if (!fresh) return; // Keep the last complete snapshot and all live widgets.
@@ -298,9 +305,10 @@ void RefreshSkins(const SkinWatcher* changes = nullptr) {
             auto saved = g_profile.widgets.find(entry.name);
             entry.enabled = saved != g_profile.widgets.end() && saved->second.enabled;
         }
-        bool changed = it != oldTimes.end() &&
+        bool changed = !changes || changes->Changed((fs::path(g_skinsDir) / L"theme.ini").wstring()) ||
+                       (it != oldTimes.end() &&
                        (CompareFileTime(&it->second, &entry.lastWriteTime) != 0 ||
-                        (changes && changes->Changed(entry.iniPath)));
+                        (changes && changes->Changed(entry.iniPath))));
         if (changed && entry.enabled) {
             auto live = g_activeWidgets.find(entry.iniPath);
             if (live == g_activeWidgets.end()) continue;
@@ -402,6 +410,20 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
             continue;
         }
+        if(msg.hwnd==manager.Handle() && msg.message==widgetRequest){
+            for(size_t i=0;i<g_entries.size();++i){
+                auto& entry=g_entries[i];
+                auto it=g_activeWidgets.find(entry.iniPath);
+                if(it==g_activeWidgets.end() || it->second->Handle()!=reinterpret_cast<HWND>(msg.lParam)) continue;
+                if(msg.wParam==1) ToggleSkin(i);
+                if(msg.wParam==2) WidgetCommand(kWidgetBase+ActionCount*UINT(i)+ReloadSkin);
+                if(msg.wParam==3)
+                    ShellExecuteW(manager.Handle(),L"explore",fs::path(entry.iniPath).parent_path().c_str(),nullptr,nullptr,SW_SHOW);
+                break;
+            }
+            continue;
+        }
+        if(msg.hwnd==manager.Handle() && msg.message==WM_APP+78) RefreshSkins();
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

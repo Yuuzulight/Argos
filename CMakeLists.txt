@@ -59,7 +59,7 @@ add_library(argos_skin STATIC
     src/meters/Meter.cpp
 )
 target_include_directories(argos_skin PUBLIC src)
-target_link_libraries(argos_skin PUBLIC argos_engine dxgi)
+target_link_libraries(argos_skin PUBLIC argos_engine dxgi advapi32)
 
 add_executable(argos_skin_demo WIN32
     src/demo/skin_demo.cpp
@@ -80,7 +80,7 @@ add_executable(argos_manager WIN32
     src/persistence/SeedSkins.cpp
     src/manager/main.cpp
 )
-target_link_libraries(argos_manager PRIVATE argos_skin shell32 ole32 advapi32)
+target_link_libraries(argos_manager PRIVATE argos_skin uiautomationcore oleaut32 shell32 ole32 advapi32)
 if(MSVC)
   set_target_properties(argos_manager PROPERTIES
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
@@ -110,7 +110,9 @@ target_include_directories(argos_snap_test PRIVATE src)
 add_executable(argos_canvas_test src/engine/CanvasTest.cpp src/skin/IniParser.cpp)
 target_include_directories(argos_canvas_test PRIVATE src)
 
-foreach(test IN ITEMS argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_phase2_test src/skin/Phase2Test.cpp)
+target_link_libraries(argos_phase2_test PRIVATE argos_skin uiautomationcore oleaut32)
+foreach(test IN ITEMS argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()

@@ -92,7 +92,7 @@ argos::IniParseResult argos::ParseIni(const std::string& text, size_t maxSection
                 result.error = IniParseError{ lineNumber, "duplicate section [" + name + "]" };
                 return result;
             }
-            result.sections.push_back(IniSection{ name, {} });
+            result.sections.push_back(IniSection{ name, {}, lineNumber });
             current = &result.sections.back();
             continue;
         }
@@ -104,7 +104,7 @@ argos::IniParseResult argos::ParseIni(const std::string& text, size_t maxSection
 
         size_t eq = line.find('=');
         if (eq == std::string::npos) {
-            result.error = IniParseError{ lineNumber, "expected key=value or a [Section] header" };
+            result.error = IniParseError{ lineNumber, "expected key=value or a [Section] header", line };
             return result;
         }
 
@@ -114,6 +114,7 @@ argos::IniParseResult argos::ParseIni(const std::string& text, size_t maxSection
             result.error = IniParseError{ lineNumber, "empty key" };
             return result;
         }
+        current->lines.push_back(lineNumber);
         current->entries.emplace_back(key, value);
     }
 

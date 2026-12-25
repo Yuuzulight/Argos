@@ -12,6 +12,14 @@ struct IniSection {
     std::string name;
     std::vector<std::pair<std::string, std::string>> entries;
 
+    int header=0;
+    std::vector<int> lines;
+    int Line(const std::string& key) const {
+        for (size_t i=0;i<lines.size();++i)
+            if (entries[i].first==key) return lines[i];
+        return header;
+    }
+
     // Returns nullptr if key isn't present in this section.
     const std::string* Find(const std::string& key) const {
         for (const auto& kv : entries) {
@@ -24,6 +32,7 @@ struct IniSection {
 struct IniParseError {
     int line;
     std::string message;
+    std::string key;
 };
 
 struct IniParseResult {
