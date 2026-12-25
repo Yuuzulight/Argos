@@ -1,4 +1,5 @@
 #define NOMINMAX
+#include "a11y/WidgetProvider.h"
 #include "skin/Skin.h"
 #include "theme/Theme.h"
 #include <cassert>
@@ -133,8 +134,48 @@ void fixture()
     fs::remove(dir / "Card");
     fs::remove(dir);
 }
+static int posts;
+static WPARAM ticket;
+static BOOL WINAPI RecordPost(HWND hwnd, UINT message, WPARAM w, LPARAM l)
+{
+    assert(hwnd == HWND_MESSAGE && message == invokeWidget && l == 0);
+    ++posts;
+    ticket = w;
+    return TRUE;
+}
+void automation()
+{
+    auto p = Microsoft::WRL::Make<WidgetProvider>(HWND_MESSAGE, L"Card", true, &RecordPost);
+    assert(p->get_ProviderOptions(nullptr) == E_POINTER);
+    assert(p->GetPatternProvider(UIA_InvokePatternId, nullptr) == E_POINTER);
+    assert(p->GetPropertyValue(UIA_NamePropertyId, nullptr) == E_POINTER);
+    assert(p->get_HostRawElementProvider(nullptr) == E_POINTER);
+    ComPtr<IUnknown> pattern;
+    assert(p->GetPatternProvider(UIA_InvokePatternId, &pattern) == S_OK && pattern);
+    ComPtr<IInvokeProvider> invoke;
+    assert(pattern.As(&invoke) == S_OK);
+    assert(invoke->Invoke() == S_OK && posts == 1 && p->accepts(ticket));
+    auto next = Microsoft::WRL::Make<WidgetProvider>(HWND_MESSAGE, L"New", true, &RecordPost);
+    assert(!next->accepts(ticket));
+    p->detach();
+    p->detach();
+    ProviderOptions options{};
+    VARIANT v;
+    ComPtr<IRawElementProviderSimple> host;
+    assert(!p->accepts(ticket));
+    assert(p->get_ProviderOptions(&options) == UIA_E_ELEMENTNOTAVAILABLE);
+    assert(p->GetPropertyValue(UIA_NamePropertyId, &v) == UIA_E_ELEMENTNOTAVAILABLE && v.vt == VT_EMPTY);
+    assert(p->get_HostRawElementProvider(&host) == UIA_E_ELEMENTNOTAVAILABLE && !host);
+    assert(p->GetPatternProvider(UIA_InvokePatternId, &pattern) == UIA_E_ELEMENTNOTAVAILABLE && !pattern);
+    p.Reset();
+    assert(invoke->Invoke() == UIA_E_ELEMENTNOTAVAILABLE && posts == 1);
+    auto passive = Microsoft::WRL::Make<WidgetProvider>(HWND_MESSAGE, L"Text", false, &RecordPost);
+    assert(passive->GetPatternProvider(UIA_InvokePatternId, &pattern) == S_OK && !pattern);
+    assert(passive->Invoke() == UIA_E_NOTSUPPORTED && posts == 1);
+}
 int main()
 {
+    automation();
     colors();
     layout();
     keyboard();

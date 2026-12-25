@@ -105,8 +105,23 @@ class SkinWidgetWindow : public LayeredWindow
         if (onMoved)
             onMoved();
     }
+    void detachProvider()
+    {
+        if (provider)
+            provider->detach();
+        provider.Reset();
+    }
+    ~SkinWidgetWindow() override
+    {
+        detachProvider();
+    }
+    void OnDestroy() override
+    {
+        detachProvider();
+    }
     void SetSkin(std::unique_ptr<Skin> data, const std::wstring &name, HWND manager)
     {
+        detachProvider();
         stops.clear();
         controls.focus = hover = down = -1;
         skin = std::move(data);
@@ -125,13 +140,7 @@ class SkinWidgetWindow : public LayeredWindow
         for (int i = 0; i <= int(skin->meters.size()); ++i)
             if (registry.dispatch(actions(i)[0], false))
                 stops.push_back(i);
-        provider = Microsoft::WRL::Make<WidgetProvider>();
-        if (provider)
-        {
-            provider->window = Handle();
-            provider->name = name;
-            provider->interactive = !stops.empty();
-        }
+        provider = Microsoft::WRL::Make<WidgetProvider>(Handle(), name, !stops.empty());
         if (!paused) refresh();
     }
     void Pause(bool suspend)
@@ -220,6 +229,11 @@ class SkinWidgetWindow : public LayeredWindow
                     return 0;
                 }
                 break;
+            case invokeWidget:
+                // Ignore requests queued before a reload, even if the HWND was reused.
+                if (provider && provider->accepts(w) && !stops.empty())
+                    registry.dispatch(actions(stops[controls.focus < 0 ? 0 : controls.focus])[0]);
+                return 0;
             case WM_GETOBJECT:
                 if (provider && LONG(l) == UiaRootObjectId)
                     return UiaReturnRawElementProvider(hwnd, w, l, provider.Get());

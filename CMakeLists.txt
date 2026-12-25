@@ -111,7 +111,7 @@ add_executable(argos_canvas_test src/engine/CanvasTest.cpp src/skin/IniParser.cp
 target_include_directories(argos_canvas_test PRIVATE src)
 
 add_executable(argos_phase2_test src/skin/Phase2Test.cpp)
-target_link_libraries(argos_phase2_test PRIVATE argos_skin)
+target_link_libraries(argos_phase2_test PRIVATE argos_skin uiautomationcore oleaut32)
 foreach(test IN ITEMS argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
