@@ -68,7 +68,9 @@ if(MSVC)
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
 endif()
 
+enable_language(RC)
 add_executable(argos_manager WIN32
+    src/manager/Argos.rc
     src/manager/SkinRegistry.cpp
     src/manager/ManagerWindow.cpp
     src/persistence/State.cpp
