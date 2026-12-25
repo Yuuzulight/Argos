@@ -117,8 +117,8 @@ struct Bar {
         GetClientRect(hwnd, &client);
         reload();
         throttle.Poll(prefs.processes());
-        BOOL animate = TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
+        BOOL animate = FALSE;
+        if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0)) animate = FALSE;
         sampler.sample();
         pending.system = sampler.system;
         auto now = GetTickCount64();
@@ -302,7 +302,7 @@ struct Bar {
             painted = pills;
             visible = pending;
             dirty = false;
-            popup.publish(visible, prefs.theme);
+            popup.publish(visible, prefs.theme, throttle.paused);
         }
         EndPaint(hwnd, &ps);
     }

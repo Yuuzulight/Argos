@@ -78,6 +78,23 @@ struct DrawerController
         return true;
     }
 };
+struct DrawerAccess
+{
+    bool contrast = true, reduced = true;
+    void refresh(DrawerLayout &layout, DrawerController &motion, Kind kind, Rect pill, Rect work,
+                 float scale, bool presetHigh, bool gaming, std::optional<bool> high,
+                 std::optional<bool> animations)
+    {
+        bool failed = !high.has_value() || !animations.has_value();
+        contrast = presetHigh || high.value_or(true);
+        reduced = failed || gaming || !animations.value_or(false);
+        auto scroll = layout.scroll;
+        layout = DrawerLayout::place(kind, pill, work, scale, contrast || failed);
+        layout.wheel(scroll);
+        // Do not replay a snapped opening if animation is enabled again.
+        if (motion.open && reduced) motion.initial = 1;
+    }
+};
 struct Date
 {
     int year, month, day;

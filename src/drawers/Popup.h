@@ -55,6 +55,45 @@ class Popup
     float dpi = 1, scale = 1, w = 0, h = 0;
     bool reduced = false;
     static constexpr float margin = 26;
+    DrawerAccess access;
+    HWND source{};
+    std::optional<RECT> anchorRect;
+    int currentPreset = 0;
+    bool throttled = false;
+    bool refreshLayout()
+    {
+        HWND button = source;
+        RECT pill{};
+        MONITORINFO info{sizeof(info)};
+        if (!GetWindowRect(button, &pill) ||
+            !GetMonitorInfoW(MonitorFromWindow(button, MONITOR_DEFAULTTONEAREST), &info))
+            return false;
+        HIGHCONTRASTW hc{sizeof(hc)};
+        std::optional<bool> high, animations;
+        if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0))
+            high = (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+        BOOL animate = FALSE;
+        if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0))
+            animations = animate != FALSE;
+        if (anchorRect) pill = *anchorRect;
+        DWORD percent = 100, size = sizeof(percent);
+        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Accessibility", L"TextScaleFactor", RRF_RT_REG_DWORD,
+                         nullptr, &percent, &size) != ERROR_SUCCESS)
+            percent = 100;
+        scale = std::clamp(percent / 100.f, 1.f, 3.f);
+        dpi = GetDpiForWindow(button) / 96.f;
+        auto rect = [&](RECT r) { return Rect{r.left / dpi, r.top / dpi, r.right / dpi, r.bottom / dpi}; };
+        access.refresh(layout, motion, kind, rect(pill), rect(info.rcWork), scale,
+                       currentPreset == 3, throttled, high, animations);
+        reduced = access.reduced;
+        theme = liveTheme.preview(currentPreset, access.contrast);
+        w = layout.bounds.right - layout.bounds.left;
+        h = layout.bounds.bottom - layout.bounds.top;
+        if (w < 8 || h < 8 ||
+            !ctx.Resize(int((w + 2 * margin) * dpi), int((h + 2 * margin) * dpi), GetDpiForWindow(button)))
+            return false;
+        return true;
+    }
     static LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM key, LPARAM lp)
     {
         auto self = reinterpret_cast<Popup *>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -62,6 +101,10 @@ class Popup
             return DefWindowProcW(window, msg, key, lp);
         switch (msg)
         {
+        case WM_SETTINGCHANGE:
+        case WM_THEMECHANGED:
+            self->recolor(self->currentPreset);
+            return 0;
         case WM_COMMAND:
             if (HIWORD(key) == BN_CLICKED)
                 self->invoke(int(LOWORD(key)) - 1);
@@ -261,14 +304,23 @@ class Popup
 
   public:
     Media &media = data.media;
-    void publish(const LiveData &next, int preset) {
+    void publish(const LiveData &next, int preset, bool gaming) {
+        throttled = gaming;
         external = true;
         data = next;
         recolor(preset);
     }
     void recolor(int preset) {
         if (motion.open) {
-            theme = liveTheme.preview(preset, windowsContrast());
+            currentPreset = preset;
+            if (!refreshLayout()) {
+                presented.commit({}, false);
+                ShowWindow(hwnd, SW_HIDE);
+                motion.open = false;
+                KillTimer(hwnd, 1);
+                KillTimer(hwnd, 2);
+                return;
+            }
             draw();
         }
     }
@@ -328,33 +380,13 @@ class Popup
                     CreateWindowExW(0, L"BUTTON", Media::controls[i].name, WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON, 0, 0,
                                     0, 0, hwnd, (HMENU)(INT_PTR)(i + 1), wc.hInstance, nullptr);
         }
-        RECT pill{};
-        MONITORINFO info{sizeof(info)};
-        if (!GetWindowRect(button, &pill) ||
-            !GetMonitorInfoW(MonitorFromWindow(button, MONITOR_DEFAULTTONEAREST), &info))
-            return;
-        HIGHCONTRASTW hc{sizeof(hc)};
-        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0);
-        BOOL animate = TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-        if (anchor) pill = *anchor;
-        reduced = !animate || gaming;
-        DWORD percent = 100, size = sizeof(percent);
-        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Accessibility", L"TextScaleFactor", RRF_RT_REG_DWORD,
-                         nullptr, &percent, &size) != ERROR_SUCCESS)
-            percent = 100;
-        scale = std::clamp(percent / 100.f, 1.f, 3.f);
-        dpi = GetDpiForWindow(button) / 96.f;
-        auto rect = [&](RECT r) { return Rect{r.left / dpi, r.top / dpi, r.right / dpi, r.bottom / dpi}; };
+        source = button;
+        anchorRect = anchor ? std::optional<RECT>(*anchor) : std::nullopt;
         kind = type;
-        bool contrast = (hc.dwFlags & HCF_HIGHCONTRASTON) || preset == 3;
-        theme = liveTheme.preview(preset, contrast);
-        layout = DrawerLayout::place(type, rect(pill), rect(info.rcWork), scale, contrast);
-        w = layout.bounds.right - layout.bounds.left;
-        h = layout.bounds.bottom - layout.bounds.top;
-        if (w < 8 || h < 8 ||
-            !ctx.Resize(int((w + 2 * margin) * dpi), int((h + 2 * margin) * dpi), GetDpiForWindow(button)))
-            return;
+        layout = {};
+        currentPreset = preset;
+        throttled = gaming;
+        if (!refreshLayout()) return;
         SYSTEMTIME now{};
         GetLocalTime(&now);
         calendar = Calendar({now.wYear, now.wMonth, now.wDay});

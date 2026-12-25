@@ -75,6 +75,32 @@ int main() {
     for (unsigned i = 0; i < 5; ++i)
         assert(view.indicator(i).label == L"\u4e00\u4e8c\u4e09\u56db\u4e94"[i]);
 
+    drawers::DrawerController drawer;
+    drawers::DrawerLayout layout{};
+    drawers::DrawerAccess access;
+    assert(drawer.key(VK_RETURN, 10, false));
+    auto refresh = [&](std::optional<bool> high, std::optional<bool> animations, float scale = 1) {
+        access.refresh(layout, drawer, drawers::Kind::Media, {10,0,80,30}, {0,0,800,200},
+                       scale, false, false, high, animations);
+        assert(drawer.open);
+    };
+    refresh(false, true);
+    assert(layout.shadowAlpha > 0 && !access.reduced && drawer.opacity(20, access.reduced) < 1);
+    layout.wheel(20);
+    refresh(true, true, 2);
+    assert(access.contrast && !layout.shadowAlpha && layout.scroll == 20 && layout.maxScroll > 200);
+    refresh(false, false);
+    assert(!access.contrast && layout.shadowAlpha > 0 && access.reduced);
+    assert(drawer.opacity(20, access.reduced) == 1 && drawer.offset(20, access.reduced, false) == 0);
+    refresh(false, true);
+    assert(!access.reduced && drawer.opacity(21, access.reduced) == 1);
+    refresh({}, true);
+    assert(access.contrast && !layout.shadowAlpha && access.reduced);
+    refresh(false, {});
+    assert(!layout.shadowAlpha && access.reduced);
+    refresh(false, true);
+    assert(layout.shadowAlpha > 0 && !access.reduced);
+
     PassiveStats stats;
     assert(!stats.read(0, 0));
     stats.receive(0, 0, 10);
