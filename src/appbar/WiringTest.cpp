@@ -3,6 +3,7 @@
 #error Assertions required
 #endif
 #include "Presentation.h"
+#include "measures/PassiveStats.h"
 #include "drawers/LiveData.h"
 #include "theme/LiveTheme.h"
 #include <cassert>
@@ -74,6 +75,15 @@ int main() {
     for (unsigned i = 0; i < 5; ++i)
         assert(view.indicator(i).label == L"\u4e00\u4e8c\u4e09\u56db\u4e94"[i]);
 
+    PassiveStats stats;
+    assert(!stats.read(0, 0));
+    stats.receive(0, 0, 10);
+    stats.receive(1, 82, 11);
+    stats.receive(1, 101, 12);
+    stats.receive(8, 80, 12);
+    assert(stats.read(0, 12) == 0 && stats.read(1, 12) == 82);
+    stats.receive(1, -1, 13);
+    assert(!stats.read(1, 13) && !stats.read(0, 5011));
     drawers::LiveData next;
     next.system.percent = {0, {}, 60, 45, {}};
     std::vector<Transport> sent;

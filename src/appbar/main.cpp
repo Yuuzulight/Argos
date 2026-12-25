@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "Presentation.h"
+#include "measures/PassiveStats.h"
 #include "drawers/Popup.h"
 #include "gaming/Throttle.h"
 #include <shlobj.h>
@@ -37,6 +38,7 @@ struct Clock : Measure {
 struct Bar {
     HWND hwnd{};
     Presentation view;
+    PassiveStats passive;
     drawers::Popup popup;
     drawers::SystemSampler sampler;
     drawers::LiveData pending, visible;
@@ -119,6 +121,9 @@ struct Bar {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
         sampler.sample();
         pending.system = sampler.system;
+        auto now = GetTickCount64();
+        pending.system.percent[1] = passive.read(0, now);
+        pending.system.percent[4] = passive.read(1, now);
         for (auto &source : sources) source->Update();
         auto &desktop = static_cast<WorkspaceMeasure *>(sources[1].get())->sample();
         auto &track = static_cast<MediaMeasure *>(sources[6].get())->sample();
@@ -229,11 +234,11 @@ struct Bar {
             auto shape = D2D1::RoundedRect(
                 D2D1::RectF(r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f), radius, radius);
             if (!view.sculpted) {
-            surface.a = prefs.theme == 3 ? 1.f : finish.alpha;
-            brush->SetColor(surface);
-            target->FillRoundedRectangle(shape, brush.Get());
-            brush->SetColor(color("border"));
-            target->DrawRoundedRectangle(shape, brush.Get(), 1.f);
+                surface.a = prefs.theme == 3 ? 1.f : finish.alpha;
+                brush->SetColor(surface);
+                target->FillRoundedRectangle(shape, brush.Get());
+                brush->SetColor(color("border"));
+                target->DrawRoundedRectangle(shape, brush.Get(), 1.f);
             }
             auto transform = D2D1::Matrix3x2F::Scale(scale, scale);
             target->SetTransform(transform);
@@ -329,6 +334,10 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     auto self = reinterpret_cast<Bar *>(GetWindowLongPtrW(h, GWLP_USERDATA));
     if (!self)
         return DefWindowProcW(h, msg, wp, lp);
+    if (msg && msg == statsMessage()) {
+        self->passive.receive(wp, lp, GetTickCount64());
+        return 0;
+    }
     if (msg == self->restart) {
         self->bar->explorerRestarted();
         PostMessageW(h, refresh, 0, 0);

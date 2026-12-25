@@ -1,4 +1,5 @@
 #include "measures/Gpu.h"
+#include "PassiveStats.h"
 #include <algorithm>
 #include <cmath>
 #include <dxgi1_4.h>
@@ -136,7 +137,16 @@ std::unique_ptr<Measure> NativeGpu(Metric m)
         m,
         [](Metric k) {
             static Nvml nv;
-            return nv.read(k);
+            auto value = nv.read(k);
+            if (k != Metric::Temperature && statsMessage()) {
+                if (HWND bar = FindWindowW(L"ArgosPills", nullptr)) {
+                    int percent = -1;
+                    if (value && !value->process && value->maximum > 0)
+                        percent = int(std::lround(100 * std::clamp(value->value / value->maximum, 0., 1.)));
+                    PostMessageW(bar, statsMessage(), k == Metric::Memory, percent);
+                }
+            }
+            return value;
         },
         Dxgi);
 }

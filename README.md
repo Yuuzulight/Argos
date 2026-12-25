@@ -86,7 +86,9 @@ The default is Acrylic and always-on-top. Use `--mica` or `--solid` for
 material and `--normal` or `--bottom` for window order. Right-click any
 pill to quit and release the reservation. Click volume to toggle mute. Scroll over volume or media
 to step volume or skip tracks. Click the clock, CPU or media pill for its drawer.
-GPU and VRAM show Unavailable without a supplied reading. The bar does no GPU polling.
+The bar passively receives device-wide GPU and VRAM percentages from active
+Argos skin measures. Missing or older than five seconds reads as Unavailable.
+The bar does no GPU polling.
 
 Middle-click to switch between Floating Pills and the 30 DIP concave notch
 (`--notch` at startup). Shift-middle-click cycles Numbers, Morphing Dots and
