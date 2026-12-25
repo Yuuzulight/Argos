@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Argos VERSION 1.0.0 LANGUAGES CXX)
+project(Argos VERSION 1.1.0 LANGUAGES CXX)
 
 # Ship a self-contained executable in the portable archive.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -87,6 +87,9 @@ if(MSVC)
 endif()
 
 enable_testing()
+add_executable(argos_features_test src/FeaturesTest.cpp)
+target_link_libraries(argos_features_test PRIVATE argos_skin shell32)
+
 add_executable(argos_persistence_test
     src/persistence/PersistenceTest.cpp
     src/persistence/State.cpp
@@ -107,7 +110,7 @@ target_include_directories(argos_snap_test PRIVATE src)
 add_executable(argos_canvas_test src/engine/CanvasTest.cpp src/skin/IniParser.cpp)
 target_include_directories(argos_canvas_test PRIVATE src)
 
-foreach(test IN ITEMS argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+foreach(test IN ITEMS argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()
