@@ -5,7 +5,41 @@
 
 using namespace argos;
 
+class CountingBuffer : public std::stringbuf {
+public:
+    using std::stringbuf::stringbuf;
+    std::streamsize bytesRead = 0;
+
+    std::streamsize xsgetn(char* dest, std::streamsize count) override {
+        const auto received = std::stringbuf::xsgetn(dest, count);
+        bytesRead += received;
+        return received;
+    }
+};
+
 int main() {
+    {
+        CountingBuffer buffer(std::string(kMaxIniLineBytes + 1, 'x') + "\n" +
+                              std::string(512 * 1024, '\n'));
+        std::istream input(&buffer);
+        auto result = ParseIni(input);
+        assert(result.error && result.error->line == 1);
+        assert(result.error->message == "INI line exceeds 16 KiB");
+        assert(buffer.bytesRead > kMaxIniLineBytes);
+        assert(buffer.bytesRead <= kMaxIniLineBytes + 8192);
+    }
+    {
+        // Place CR at the last byte of the third 8192-byte chunk.
+        const auto text = std::string(8191, '\n') + ";" +
+                          std::string(kMaxIniLineBytes - 1, 'x') + "\r";
+        std::istringstream valid(text + "\n");
+        assert(ParseIni(valid).Ok());
+        std::istringstream unterminated(text);
+        assert(!ParseIni(unterminated).Ok());
+        std::istringstream invalid(text + "x");
+        auto result = ParseIni(invalid);
+        assert(result.error && result.error->line == 8192);
+    }
     {
         std::string text(kMaxIniBytes, '\n');
         std::istringstream exact(text);
