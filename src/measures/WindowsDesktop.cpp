@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 #include <cmath>
 #include "Desktop.h"
+#include "FocusHooks.h"
 namespace argos {
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -53,7 +54,7 @@ std::optional<Workspace> desktops() {
 // Share one pair of hooks between all skins on that thread.
 struct Events {
     static thread_local Events *owner;
-    HWINEVENTHOOK foreground{}, name{};
+    FocusHooks hooks;
     std::optional<Focus> cache;
     void capture(HWND window) {
         cache.reset();
@@ -81,22 +82,18 @@ struct Events {
         if (type == EVENT_SYSTEM_FOREGROUND || current == window)
             owner->capture(current);
     }
-    Events() {
-        owner = this;
-        foreground = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, event, 0,
-                                     0, WINEVENT_OUTOFCONTEXT);
-        name = SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, nullptr, event, 0, 0,
-                               WINEVENT_OUTOFCONTEXT);
-        if (foreground && name)
+    Events()
+        : hooks(
+              [](DWORD type) {
+                  return SetWinEventHook(type, type, nullptr, event, 0, 0, WINEVENT_OUTOFCONTEXT);
+              },
+              UnhookWinEvent) {
+        if (hooks) {
+            owner = this;
             capture(GetForegroundWindow());
+        }
     }
-    ~Events() {
-        owner = nullptr;
-        if (name)
-            UnhookWinEvent(name);
-        if (foreground)
-            UnhookWinEvent(foreground);
-    }
+    ~Events() { owner = nullptr; }
 };
 thread_local Events *Events::owner = nullptr;
 std::optional<Snapshot> network() {

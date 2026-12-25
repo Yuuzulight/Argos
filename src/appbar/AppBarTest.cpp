@@ -7,7 +7,46 @@
 #error Assertions required
 #endif
 using namespace argos;
+static void testPrimaryReassignment() {
+    auto a = reinterpret_cast<HMONITOR>(1);
+    auto b = reinterpret_cast<HMONITOR>(2);
+    RECT oldScreen{0, 0, 1920, 1080}, other{1920, 0, 3840, 1080};
+    auto lookup = [&](POINT pt, DWORD flags) {
+        assert(flags == MONITOR_DEFAULTTOPRIMARY);
+        auto contains = [&](RECT r) {
+            return pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom;
+        };
+        assert(contains(oldScreen) != contains(other));
+        return contains(oldScreen) ? a : b;
+    };
+    int sets = 0, moves = 0;
+    AppBar bar(
+        nullptr,
+        [&](DWORD op, APPBARDATA *) -> UINT_PTR {
+            if (op == ABM_SETPOS)
+                ++sets;
+            return 1;
+        },
+        [&](HWND, Layer, RECT r) {
+            assert(r.left == 0 && r.right == 1920 && r.bottom == 56);
+            ++moves;
+            return true;
+        });
+    auto arrange = [&](HMONITOR expected) {
+        auto primary = PrimaryMonitor(lookup);
+        assert(primary == expected);
+        assert(bar.reserve(primary == a ? oldScreen : other, 56, Layer::Normal, primary));
+    };
+    arrange(a);
+    // Both monitors stay connected. The new primary has identical bounds and DPI.
+    oldScreen = {-1920, 0, 0, 1080};
+    other = {0, 0, 1920, 1080};
+    arrange(b);
+    arrange(b);
+    assert(sets == 2 && moves == 2);
+}
 int main() {
+    testPrimaryReassignment();
     for (double scale : {1., 1.5, 2.}) {
         auto g = Layout(scale, 18 * scale);
         assert(g.side == 12 * scale && g.margin == 8 * scale && g.padding == 12 * scale &&

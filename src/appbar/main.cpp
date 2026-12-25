@@ -3,6 +3,7 @@
 #include "backdrop/Backdrop.h"
 #include "measures/Desktop.h"
 #include <windowsx.h>
+#include <shellscalingapi.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 #include <uxtheme.h>
@@ -16,6 +17,7 @@ struct Pill {
     RECT bounds;
     Measure *measure;
     Text label;
+    SessionControl transport;
 };
 struct Clock : Measure {
     Text label;
@@ -45,7 +47,7 @@ struct Bar {
         std::make_unique<Clock>(),     DesktopMeasure("Workspace"), DesktopMeasure("ActiveWindow"),
         DesktopMeasure("AudioVolume"), DesktopMeasure("Battery"),   DesktopMeasure("Network"),
         DesktopMeasure("Media")};
-    std::vector<Pill> pills;
+    std::vector<Pill> pills, painted;
     bool arranging = false;
     DWRITE_TEXT_METRICS metrics(const Text &text) {
         ComPtr<IDWriteTextLayout> layout;
@@ -64,9 +66,13 @@ struct Bar {
             ~Reset() { flag = false; }
         } reset{arranging};
         MONITORINFO info{sizeof(info)};
-        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info))
+        auto primary = PrimaryMonitor(MonitorFromPoint);
+        if (!primary || !GetMonitorInfoW(primary, &info))
             return false;
-        scale = GetDpiForWindow(hwnd) / 96.f;
+        UINT dpiX{}, dpiY{};
+        if (FAILED(GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
+            dpiX = GetDpiForSystem();
+        scale = dpiX / 96.f;
         DWORD percent = 100, bytes = sizeof(percent);
         if (RegGetValueW(HKEY_CURRENT_USER, LR"(Software\Microsoft\Accessibility)", L"TextScaleFactor",
                          RRF_RT_REG_DWORD, nullptr, &percent, &bytes) != ERROR_SUCCESS)
@@ -81,7 +87,7 @@ struct Bar {
         font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         geometry = Layout(scale, metrics(L"Ag").height * scale);
         finish = Backdrop(hwnd, material);
-        if (!bar->reserve(info.rcMonitor, geometry.reservation(), layer))
+        if (!bar->reserve(info.rcMonitor, geometry.reservation(), layer, primary))
             return false;
         update();
         return true;
@@ -110,7 +116,8 @@ struct Bar {
             else
                 right -= width + g.gap;
             RECT r{x, g.margin, x + width, g.margin + g.height};
-            next.push_back({r, source, label});
+            auto media = dynamic_cast<MediaMeasure *>(source);
+            next.push_back({r, source, label, media ? media->binding() : SessionControl{}});
             HRGN shape =
                 CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, g.height, g.height);
             CombineRgn(mask, mask, shape, RGN_OR);
@@ -125,17 +132,17 @@ struct Bar {
         auto c = GetSysColor(index);
         return D2D1::ColorF(GetRValue(c) / 255.f, GetGValue(c) / 255.f, GetBValue(c) / 255.f);
     }
-    void draw(HDC dc, RECT bounds) {
+    bool draw(HDC dc, RECT bounds) {
         ComPtr<ID2D1DCRenderTarget> target;
         auto props = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
         if (FAILED(factory->CreateDCRenderTarget(&props, &target)) ||
             FAILED(target->BindDC(dc, &bounds)))
-            return;
+            return false;
         ComPtr<ID2D1SolidColorBrush> brush;
         if (FAILED(target->CreateSolidColorBrush(D2D1::ColorF(0xffffff), &brush)))
-            return;
+            return false;
         target->BeginDraw();
         target->Clear(D2D1::ColorF(0, 0.f));
         target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -157,7 +164,7 @@ struct Bar {
                              brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             target->SetTransform(D2D1::Matrix3x2F::Identity());
         }
-        target->EndDraw();
+        return SUCCEEDED(target->EndDraw());
     }
     void paint() {
         PAINTSTRUCT ps{};
@@ -166,25 +173,26 @@ struct Bar {
         GetClientRect(hwnd, &r);
         HDC dc{};
         auto buffer = BeginBufferedPaint(dest, &r, BPBF_TOPDOWNDIB, nullptr, &dc);
-        if (buffer) {
-            draw(dc, r);
-            EndBufferedPaint(buffer, TRUE);
-        } else
-            draw(dest, r);
+        bool ok = draw(buffer ? dc : dest, r);
+        if (buffer)
+            ok = SUCCEEDED(EndBufferedPaint(buffer, ok)) && ok;
+        // A timer may have sampled a new player before WM_PAINT runs.
+        if (ok)
+            painted = pills;
         EndPaint(hwnd, &ps);
     }
     void action(UINT msg, WPARAM keys, LPARAM pos) {
         POINT pt{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
         if (msg == WM_MOUSEWHEEL)
             ScreenToClient(hwnd, &pt);
-        for (auto &p : pills)
+        for (auto &p : painted)
             if (PtInRect(&p.bounds, pt)) {
                 int wheel = msg == WM_MOUSEWHEEL ? GET_WHEEL_DELTA_WPARAM(keys) : 0;
                 if (auto audio = dynamic_cast<AudioVolumeMeasure *>(p.measure))
                     audio->control(wheel ? wheel > 0 ? Sound::Up : Sound::Down : Sound::ToggleMute);
-                if (auto media = dynamic_cast<MediaMeasure *>(p.measure))
-                    media->control(wheel ? wheel > 0 ? Transport::Next : Transport::Prev
-                                         : Transport::PlayPause);
+                if (p.transport)
+                    p.transport(wheel ? wheel > 0 ? Transport::Next : Transport::Prev
+                                      : Transport::PlayPause);
                 break;
             }
     }
@@ -208,7 +216,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE:
     case WM_THEMECHANGED:
     case WM_DWMCOMPOSITIONCHANGED:
-        if (!self->arranging || msg == WM_DPICHANGED)
+        if (!self->arranging || msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE)
             PostMessageW(h, refresh, 0, 0);
         return 0;
     case refresh:

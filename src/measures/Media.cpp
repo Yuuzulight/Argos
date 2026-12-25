@@ -11,6 +11,26 @@ using namespace winrt::Windows::Media::Control;
 using namespace winrt::Windows::Foundation;
 using Manager = GlobalSystemMediaTransportControlsSessionManager;
 using Status = GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+// Dispatch only to the object retained with the displayed metadata. Even a
+// replacement session from the same app must never receive this command.
+bool dispatch(const GlobalSystemMediaTransportControlsSession &session, Transport action) noexcept {
+    try {
+        auto request = action == Transport::Next   ? session.TrySkipNextAsync()
+                       : action == Transport::Prev ? session.TrySkipPreviousAsync()
+                                                   : session.TryTogglePlayPauseAsync();
+        request.Completed([](auto const &result, AsyncStatus done) noexcept {
+            try {
+                if (done == AsyncStatus::Completed)
+                    result.GetResults();
+            } catch (...) {
+                // A player can close after accepting a request.
+            }
+        });
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 struct State {
     std::mutex mutex;
     bool pending = false;
@@ -68,7 +88,8 @@ class Bridge {
                                             : p == Status::Paused ? Playback::Paused
                                                                   : Playback::Stopped,
                                             sec(timeline.Position()) - sec(timeline.StartTime()),
-                                            sec(timeline.EndTime()) - sec(timeline.StartTime())});
+                                            sec(timeline.EndTime()) - sec(timeline.StartTime()),
+                                            [session](Transport t) { return dispatch(session, t); }});
                         } catch (...) {
                             s->finish();
                         }
@@ -83,45 +104,10 @@ class Bridge {
         std::lock_guard guard(state->mutex);
         return state->cache;
     }
-    // Success means dispatch accepted. The next snapshot reflects actual playback.
-    bool send(Transport action) {
-        {
-            std::lock_guard guard(state->mutex);
-            if (!state->cache)
-                return false;
-        }
-        try {
-            Manager::RequestAsync().Completed([action](auto const &op, AsyncStatus status) noexcept {
-                try {
-                    if (status != AsyncStatus::Completed)
-                        return;
-                    auto manager = op.GetResults();
-                    auto session = manager ? manager.GetCurrentSession() : nullptr;
-                    if (!session)
-                        return;
-                    auto request = action == Transport::Next   ? session.TrySkipNextAsync()
-                                   : action == Transport::Prev ? session.TrySkipPreviousAsync()
-                                                               : session.TryTogglePlayPauseAsync();
-                    request.Completed([](auto const &result, AsyncStatus done) noexcept {
-                        try {
-                            if (done == AsyncStatus::Completed)
-                                result.GetResults();
-                        } catch (...) {
-                        }
-                    });
-                } catch (...) {
-                }
-            });
-            return true;
-        } catch (...) {
-            return false;
-        }
-    }
 };
 } // namespace
 std::unique_ptr<Measure> NativeMedia() {
     auto bridge = std::make_shared<Bridge>();
-    return std::make_unique<MediaMeasure>([bridge] { return bridge->read(); },
-                                          [bridge](Transport t) { return bridge->send(t); });
+    return std::make_unique<MediaMeasure>([bridge] { return bridge->read(); });
 }
 } // namespace argos

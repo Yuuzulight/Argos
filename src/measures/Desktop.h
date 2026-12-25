@@ -15,12 +15,14 @@ struct Focus {
     Text title, app;
 };
 enum class Playback { Playing, Paused, Stopped };
+enum class Transport { PlayPause, Next, Prev };
+using SessionControl = std::function<bool(Transport)>;
 struct Media {
     Text track, artist;
     Playback state;
     int64_t elapsed, duration;
+    SessionControl send; // Captures the exact session that provided this metadata.
 };
-enum class Transport { PlayPause, Next, Prev };
 struct Volume {
     int percent;
     bool muted;
@@ -63,11 +65,13 @@ class ActiveWindowMeasure : public Source<Focus> {
     Text ValueText() const override;
 };
 class MediaMeasure : public Source<Media> {
-    std::function<bool(Transport)> send;
-
   public:
-    MediaMeasure(Read<Media> read, std::function<bool(Transport)> fn) : Source(read), send(fn) {}
-    bool control(Transport action) { return send(action); }
+    using Source::Source;
+    SessionControl binding() const { return value ? value->send : SessionControl{}; }
+    bool control(Transport action) const {
+        auto send = binding();
+        return send && send(action);
+    }
     Text ValueText() const override;
     double ValueFraction() const override;
 };

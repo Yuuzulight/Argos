@@ -1,10 +1,42 @@
 #include "Desktop.h"
+#include "FocusHooks.h"
 #include <cassert>
 #ifdef NDEBUG
 #error Assertions required
 #endif
 using namespace argos;
+static void testHooks() {
+    for (DWORD failure : {DWORD(EVENT_SYSTEM_FOREGROUND), DWORD(EVENT_OBJECT_NAMECHANGE), DWORD(0)}) {
+        std::vector<DWORD> installed, removed;
+        auto install = [&](DWORD type) -> HWINEVENTHOOK {
+            installed.push_back(type);
+            return type == failure ? nullptr : reinterpret_cast<HWINEVENTHOOK>(UINT_PTR(type));
+        };
+        auto release = [&](HWINEVENTHOOK hook) {
+            removed.push_back(DWORD(reinterpret_cast<UINT_PTR>(hook)));
+        };
+        {
+            FocusHooks hooks(install, release);
+            assert(bool(hooks) == (failure == 0));
+            assert(installed.front() == EVENT_SYSTEM_FOREGROUND);
+            if (failure == EVENT_SYSTEM_FOREGROUND) {
+                assert(installed.size() == 1 && removed.empty());
+            } else {
+                assert(installed.size() == 2 && installed.back() == EVENT_OBJECT_NAMECHANGE);
+                if (failure)
+                    assert(removed == std::vector<DWORD>{EVENT_SYSTEM_FOREGROUND});
+                else
+                    assert(removed.empty());
+            }
+        }
+        if (!failure)
+            assert(removed == std::vector<DWORD>({EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND}));
+        else
+            assert(removed.size() == (failure == EVENT_SYSTEM_FOREGROUND ? 0 : 1));
+    }
+}
 int main() {
+    testHooks();
     bool offline = true;
     WorkspaceMeasure w([&]() -> std::optional<Workspace> {
         if (offline)
@@ -16,20 +48,16 @@ int main() {
             return {};
         return Focus{L"Notes", L"Editor"};
     });
-    Media m{L"Track", L"Artist", Playback::Playing, 65, 130};
     std::vector<Transport> commands;
-    MediaMeasure media(
-        [&]() -> std::optional<Media> {
-            if (offline)
-                return {};
-            return m;
-        },
-        [&](Transport t) {
-            if (offline)
-                return false;
-            commands.push_back(t);
-            return true;
-        });
+    Media m{L"Track", L"Artist", Playback::Playing, 65, 130, [&](Transport t) {
+                commands.push_back(t);
+                return true;
+            }};
+    MediaMeasure media([&]() -> std::optional<Media> {
+        if (offline)
+            return {};
+        return m;
+    });
     Volume v{42, false};
     AudioVolumeMeasure audio(
         [&]() -> std::optional<Volume> {
@@ -80,6 +108,20 @@ int main() {
     for (auto t : {Transport::Next, Transport::Prev, Transport::PlayPause})
         assert(media.control(t) && commands.back() == t);
     assert(commands.size() == 3);
+    // B replaces A in the backend, with identical metadata. A is still painted.
+    auto painted = media.binding();
+    int bCalls = 0;
+    m.send = [&](Transport) {
+        ++bCalls;
+        return true;
+    };
+    assert(media.control(Transport::Next));
+    assert(commands.size() == 4 && bCalls == 0);
+    media.Update(); // B sampled, paint still pending
+    for (auto t : {Transport::Next, Transport::Prev, Transport::PlayPause})
+        assert(painted(t) && commands.back() == t);
+    assert(commands.size() == 7 && bCalls == 0);
+    assert(media.control(Transport::PlayPause) && bCalls == 1);
     m.state = Playback::Paused;
     m.duration = 0;
     media.Update();

@@ -5,6 +5,11 @@
 #include <cmath>
 #include <functional>
 namespace argos {
+// The primary monitor always contains the virtual desktop origin. The old
+// HWND can still be on a connected secondary display after reassignment.
+template <class Lookup> HMONITOR PrimaryMonitor(Lookup lookup) {
+    return lookup(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+}
 struct Geometry {
     int side, margin, height, padding, gap;
     int reservation() const { return height + 2 * margin; }
@@ -23,6 +28,7 @@ class AppBar {
     Shell shell;
     Place place;
     bool registered = false, busy = false;
+    HMONITOR reservedMonitor{};
     Layer current = Layer::Normal;
 
   public:
@@ -54,7 +60,7 @@ class AppBar {
     }
     void explorerRestarted() { registered = false; }
     Layer layer() const { return current; }
-    bool reserve(RECT monitor, int height, Layer layer) {
+    bool reserve(RECT monitor, int height, Layer layer, HMONITOR target = nullptr) {
         if (busy || height <= 0 || monitor.bottom - monitor.top < height)
             return false;
         busy = true;
@@ -74,12 +80,13 @@ class AppBar {
             data.rc.bottom = data.rc.top + height;
             // Re-query notifications but avoid generating a second position notification
             // for a reservation that is already in effect.
-            if (existing && layer == current && previous.left == data.rc.left &&
-                previous.top == data.rc.top && previous.right == data.rc.right &&
-                previous.bottom == data.rc.bottom)
+            if (existing && target == reservedMonitor && layer == current &&
+                previous.left == data.rc.left && previous.top == data.rc.top &&
+                previous.right == data.rc.right && previous.bottom == data.rc.bottom)
                 return true;
             if (data.rc.bottom <= monitor.bottom && shell(ABM_SETPOS, &data) &&
                 place(data.hWnd, layer, data.rc)) {
+                reservedMonitor = target;
                 current = layer;
                 return true;
             }
