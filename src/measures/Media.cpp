@@ -44,7 +44,8 @@ class Bridge {
                 try {
                     if (status != AsyncStatus::Completed)
                         return s->finish();
-                    auto session = op.GetResults().GetCurrentSession();
+                    auto manager = op.GetResults();
+                    auto session = manager ? manager.GetCurrentSession() : nullptr;
                     if (!session)
                         return s->finish();
                     session.TryGetMediaPropertiesAsync().Completed([s, session](
@@ -84,12 +85,18 @@ class Bridge {
     }
     // Success means dispatch accepted. The next snapshot reflects actual playback.
     bool send(Transport action) {
+        {
+            std::lock_guard guard(state->mutex);
+            if (!state->cache)
+                return false;
+        }
         try {
             Manager::RequestAsync().Completed([action](auto const &op, AsyncStatus status) noexcept {
                 try {
                     if (status != AsyncStatus::Completed)
                         return;
-                    auto session = op.GetResults().GetCurrentSession();
+                    auto manager = op.GetResults();
+                    auto session = manager ? manager.GetCurrentSession() : nullptr;
                     if (!session)
                         return;
                     auto request = action == Transport::Next   ? session.TrySkipNextAsync()
