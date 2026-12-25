@@ -21,11 +21,18 @@ public:
 
     void SetSkin(std::unique_ptr<Skin> skin) { m_skin = std::move(skin); }
 
+    void Pause(bool paused) {
+        m_paused = paused;
+        SetUpdateTimer(paused ? 0 : m_skin->widget.updateIntervalMs);
+        if (!paused) OnTimer();
+        ShowWindow(Handle(), paused ? SW_HIDE : SW_SHOWNOACTIVATE);
+    }
+
     void OnPaint(D2DContext& ctx, float, float) override {
-        if (m_skin) m_skin->RenderMeters(ctx);
+        if (!m_paused && m_skin) m_skin->RenderMeters(ctx);
     }
     void OnTimer() override {
-        if (m_skin) {
+        if (!m_paused && m_skin) {
             m_skin->UpdateMeasures();
             Render();
         }
@@ -37,6 +44,7 @@ public:
     // ManagerWindow::OnDestroy).
 
 private:
+    bool m_paused = false;
     std::unique_ptr<Skin> m_skin;
 };
 
