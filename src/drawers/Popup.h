@@ -101,6 +101,9 @@ class Popup
             return DefWindowProcW(window, msg, key, lp);
         switch (msg)
         {
+        case WM_SHOWWINDOW:
+            if (!key) self->presented.reset();
+            break;
         case WM_SETTINGCHANGE:
         case WM_THEMECHANGED:
             self->recolor(self->currentPreset);
@@ -156,7 +159,7 @@ class Popup
     {
         if (!motion.open)
             return;
-        presented.commit({}, false);
+        presented.reset();
         KillTimer(hwnd, 2);
         if (!restore)
             motion.restore = {};
@@ -314,7 +317,7 @@ class Popup
         if (motion.open) {
             currentPreset = preset;
             if (!refreshLayout()) {
-                presented.commit({}, false);
+                presented.reset();
                 ShowWindow(hwnd, SW_HIDE);
                 motion.open = false;
                 KillTimer(hwnd, 1);

@@ -29,8 +29,9 @@ class PresentedMedia {
     LiveData actionable;
 public:
     void commit(const LiveData &frame, bool presented) {
-        actionable.send = presented ? frame.send : SessionControl{};
+        if (presented) actionable.send = frame.send;
     }
+    void reset() { actionable.send = {}; }
     bool invoke(int i) const { return actionable.invoke(i); }
 };
 struct SystemSampler {
