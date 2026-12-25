@@ -38,7 +38,7 @@ enum class Mode { Dots, Kanji };
 struct Pill { double width, emphasis; wchar_t label; };
 
 class Workspaces {
-    std::array<double,5> start{1}, current{1};
+    std::array<double,10> start{1}, current{1};
     unsigned target = 0;
     double elapsed = 200;
 public:
@@ -64,7 +64,7 @@ public:
             current[i] = start[i] + ((i == target ? 1. : 0.)-start[i])*f;
     }
     Pill pill(unsigned i, Mode mode = Mode::Dots) const {
-        constexpr wchar_t labels[] = L"\u4e00\u4e8c\u4e09\u56db\u4e94";
+        constexpr wchar_t labels[] = L"\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341";
         double value = current.at(i);
         if (mode == Mode::Kanji) return {24, value, labels[i]};
         return {7+17*value, value, 0};

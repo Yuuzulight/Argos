@@ -11,7 +11,7 @@ Text WorkspaceMeasure::ValueText() const {
     for (size_t i = 0; i < value->ids.size(); ++i) {
         if (i)
             out += L" ";
-        auto n = std::to_wstring(i + 1);
+        auto n = value->named ? value->ids[i] : std::to_wstring(i + 1);
         out += i == value->active ? L"[" + n + L"]" : n;
     }
     return out;

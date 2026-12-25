@@ -8,7 +8,7 @@
 #include <endpointvolume.h>
 #include <wrl/client.h>
 #include <cmath>
-#include "Desktop.h"
+#include "TilingIpc.h"
 #include "FocusHooks.h"
 namespace argos {
 namespace {
@@ -143,6 +143,9 @@ std::optional<Volume> endpoint(std::optional<Sound> action) {
     return Volume{int(std::round(scalar * 100)), muted != FALSE};
 }
 } // namespace
+std::unique_ptr<Measure> BarWorkspace(std::function<tiling::Backend()> preference) {
+    return std::make_unique<WorkspaceMeasure>(tiling::live(desktops, preference));
+}
 std::unique_ptr<Measure> DesktopMeasure(const std::string &name) {
     if (name == "Workspace")
         return std::make_unique<WorkspaceMeasure>(desktops);

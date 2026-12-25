@@ -1,4 +1,5 @@
 #pragma once
+#include "measures/TilingIpc.h"
 #include "skin/IniParser.h"
 #include <algorithm>
 #include <filesystem>
@@ -29,6 +30,7 @@ struct ManagerPreferences
 {
     int theme = 0, scale = 100, tint = 100, profile = 0;
     std::vector<Game> games;
+    std::string workspaceBackend = "Auto";
     std::wstring processes() const
     {
         std::wstring list;
@@ -195,7 +197,8 @@ class ManagerV2Model
             return false;
         std::wostringstream s;
         s << L"[Appearance]\nTheme=" << preview.theme << L"\nScale=" << preview.scale << L"\nTint=" << preview.tint
-          << L"\n[Layout]\nProfile=" << preview.profile << L"\n[Gaming]\n";
+          << L"\n[Layout]\nProfile=" << preview.profile << L"\nWorkspaceBackend="
+          << preview.workspaceBackend.c_str() << L"\n[Gaming]\n";
         for (auto &g : preview.games)
             s << L"App=" << g.enabled << L"," << g.name << L"\n";
         auto data = s.str();
@@ -247,13 +250,19 @@ class ManagerV2Model
         if (bytes.find('\0') != bytes.npos || !ini.Ok() || ini.sections.size() != 3)
             return bad(ini.error ? ini.error->line : 0);
         auto a = ini.FindSection("Appearance"), l = ini.FindSection("Layout"), g = ini.FindSection("Gaming");
-        if (!a || !l || !g || a->entries.size() != 3 || l->entries.size() != 1)
+        if (!a || !l || !g || a->entries.size() != 3 || (l->entries.size() != 1 && l->entries.size() != 2))
             return bad(0);
         auto number = [](const std::string *v) {
             return v && !v->empty() && v->size() < 5 && v->find_first_not_of("0123456789") == v->npos ? std::stoi(*v)
                                                                                                       : -1;
         };
         ManagerV2Model next;
+        if (l->entries.size() == 2)
+        {
+            auto value = l->Find("WorkspaceBackend");
+            if (!value || !tiling::backend(*value)) return bad(l->lines.back());
+            next.preview.workspaceBackend = *value;
+        }
         if (!next.appearance(number(a->Find("Theme")), number(a->Find("Scale")), number(a->Find("Tint")),
                              number(l->Find("Profile"))))
         {

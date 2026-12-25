@@ -63,7 +63,9 @@ struct Bar {
     ComPtr<ID2D1Factory> factory;
     ComPtr<IDWriteTextFormat> font;
     std::array<std::unique_ptr<Measure>, 7> sources{
-        std::make_unique<Clock>(),     DesktopMeasure("Workspace"), DesktopMeasure("ActiveWindow"),
+        std::make_unique<Clock>(),
+        BarWorkspace([this] { return tiling::backend(prefs.workspaceBackend).value_or(tiling::Backend::Auto); }),
+        DesktopMeasure("ActiveWindow"),
         DesktopMeasure("AudioVolume"), DesktopMeasure("Battery"),   DesktopMeasure("Network"),
         DesktopMeasure("Media")};
     std::vector<Pill> pills, painted;
@@ -128,9 +130,9 @@ struct Bar {
         auto &desktop = static_cast<WorkspaceMeasure *>(sources[1].get())->sample();
         auto &track = static_cast<MediaMeasure *>(sources[6].get())->sample();
         pending.bind(track);
-        if (!desktop || desktop->active >= 5 || desktop->active >= desktop->ids.size())
+        if (!desktop || desktop->active >= 10 || desktop->active >= desktop->ids.size())
             desktopCount = 0;
-        else desktopCount = unsigned((std::min)(size_t(5), desktop->ids.size()));
+        else desktopCount = unsigned((std::min)(size_t(10), desktop->ids.size()));
         auto g = geometry;
         int left = g.side, right = client.right - g.side;
         std::vector<Pill> next;
@@ -144,7 +146,9 @@ struct Bar {
             Text label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
             if (label == L"Unavailable")
                 continue;
-            if (slot == 2 || slot == 6)
+            if (slot == 1 && desktop && desktop->named && metrics(label).width > 360)
+                label = L"[" + desktop->ids[desktop->active] + L"]";
+            if (slot == 1 || slot == 2 || slot == 6)
                 label = Ellipsize(label, [this](const Text &s) { return metrics(s).width; });
             int width = int(std::ceil(metrics(label).width * scale)) + 2 * g.padding;
             if (slot == 6) width += int(44 * scale);

@@ -28,6 +28,18 @@ int main()
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
     auto original = contents();
+    auto configured = original;
+    configured.replace(configured.find("WorkspaceBackend=Auto"), 21, "WorkspaceBackend=Komorebi");
+    std::ofstream(path, std::ios::binary) << configured;
+    ManagerV2Model backendModel;
+    assert(backendModel.load(path) && backendModel.applied().workspaceBackend == "Komorebi");
+    assert(backendModel.apply(path) && contents() == configured);
+    configured.replace(configured.find("Komorebi"), 8, "Unknown");
+    std::ofstream(path, std::ios::binary) << configured;
+    assert(!backendModel.load(path));
+    configured.erase(configured.find("WorkspaceBackend="), 25);
+    std::ofstream(path, std::ios::binary) << configured;
+    assert(backendModel.load(path) && backendModel.applied().workspaceBackend == "Auto");
     auto external = original;
     external.replace(external.find("Theme=3"), 7, "Theme=2");
     std::ofstream(path, std::ios::binary) << external;

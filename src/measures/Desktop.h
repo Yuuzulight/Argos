@@ -10,6 +10,7 @@ using Text = std::wstring;
 struct Workspace {
     std::vector<Text> ids;
     size_t active;
+    bool named = false;
 };
 struct Focus {
     Text title, app;
