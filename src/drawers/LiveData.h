@@ -59,6 +59,21 @@ public:
     }
     bool invoke(int i) const { return actionable.invoke(i); }
 };
+// Each opening owns a separate async cache. Late completions from a closed
+// drawer can only update the abandoned reader's state.
+class LocalMedia {
+    Read<argos::Media> read;
+public:
+    template<class Factory> void sample(LiveData &data, Factory create) {
+        if (!read) read = create();
+        data.bind(read());
+    }
+    void close(LiveData &data, PresentedMedia &presented) {
+        presented.reset();
+        data.bind({});
+        read = {};
+    }
+};
 struct SystemSampler {
     System system;
     uint64_t previousIdle = 0, previousTotal = 0;

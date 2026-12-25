@@ -15,12 +15,11 @@ class Popup
             return;
         presented.invoke(i);
     }
-    std::unique_ptr<Measure> localMedia;
-    void sampleMedia()
+    LocalMedia localMedia;
+    void resetMedia()
     {
-        if (!localMedia) localMedia = NativeMedia();
-        localMedia->Update();
-        data.bind(static_cast<MediaMeasure &>(*localMedia).sample());
+        if (external) presented.reset();
+        else localMedia.close(data, presented);
     }
     void arrangeButtons()
     {
@@ -98,7 +97,7 @@ class Popup
         switch (msg)
         {
         case WM_SHOWWINDOW:
-            if (!key) self->presented.reset();
+            if (!key) self->resetMedia();
             break;
         case WM_SETTINGCHANGE:
         case WM_THEMECHANGED:
@@ -122,7 +121,7 @@ class Popup
             return 0;
         case WM_TIMER:
             if (key == 2 && self->kind == Kind::Media && !self->external && self->motion.open)
-                self->sampleMedia();
+                self->localMedia.sample(self->data, NativeMediaReader);
             if (key == 2 && self->kind == Kind::System && self->motion.open)
                 {
                     self->sampler.sample();
@@ -157,7 +156,7 @@ class Popup
     {
         if (!motion.open)
             return;
-        presented.reset();
+        resetMedia();
         KillTimer(hwnd, 2);
         if (!restore)
             motion.restore = {};
@@ -311,7 +310,7 @@ class Popup
         if (motion.open) {
             currentPreset = preset;
             if (!refreshLayout()) {
-                presented.reset();
+                resetMedia();
                 ShowWindow(hwnd, SW_HIDE);
                 motion.open = false;
                 KillTimer(hwnd, 1);
@@ -389,7 +388,7 @@ class Popup
         calendar = Calendar({now.wYear, now.wMonth, now.wDay});
         if (kind == Kind::Media && !external)
         {
-            sampleMedia();
+            localMedia.sample(data, NativeMediaReader);
             SetTimer(hwnd, 2, 1000, nullptr);
         }
         if (kind == Kind::System && !external)

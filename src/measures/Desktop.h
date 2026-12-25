@@ -101,5 +101,6 @@ class NetworkMeasure : public Source<Snapshot> {
     Text ValueText() const override;
 };
 std::unique_ptr<Measure> DesktopMeasure(const std::string &name);
+Read<Media> NativeMediaReader();
 std::unique_ptr<Measure> NativeMedia();
 } // namespace argos

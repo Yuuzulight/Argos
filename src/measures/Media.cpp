@@ -126,8 +126,11 @@ class Bridge {
     }
 };
 } // namespace
-std::unique_ptr<Measure> NativeMedia() {
+Read<Media> NativeMediaReader() {
     auto bridge = std::make_shared<Bridge>();
-    return std::make_unique<MediaMeasure>([bridge] { return bridge->read(); });
+    return [bridge] { return bridge->read(); };
+}
+std::unique_ptr<Measure> NativeMedia() {
+    return std::make_unique<MediaMeasure>(NativeMediaReader());
 }
 } // namespace argos
