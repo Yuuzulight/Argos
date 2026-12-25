@@ -89,6 +89,14 @@ if(MSVC)
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
 endif()
 
+add_executable(argos_bar WIN32 src/appbar/main.cpp)
+target_link_libraries(argos_bar PRIVATE argos_skin shell32 dwmapi uxtheme)
+if(MSVC)
+  set_target_properties(argos_bar PROPERTIES
+      LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
+endif()
+install(TARGETS argos_bar RUNTIME DESTINATION .)
+
 enable_testing()
 add_executable(argos_features_test src/FeaturesTest.cpp)
 target_link_libraries(argos_features_test PRIVATE argos_skin shell32)
@@ -118,7 +126,10 @@ target_link_libraries(argos_phase2_test PRIVATE argos_skin uiautomationcore olea
 add_executable(argos_desktop_test src/measures/DesktopTest.cpp src/measures/Desktop.cpp)
 target_include_directories(argos_desktop_test PRIVATE src)
 
-foreach(test IN ITEMS argos_desktop_test argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_appbar_test src/appbar/AppBarTest.cpp)
+target_include_directories(argos_appbar_test PRIVATE src)
+
+foreach(test IN ITEMS argos_appbar_test argos_desktop_test argos_phase2_test argos_features_test argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()
