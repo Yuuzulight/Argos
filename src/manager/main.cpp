@@ -408,6 +408,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         MONITORINFO monitor{sizeof(MONITORINFO)};
         if (!GetMonitorInfoW(MonitorFromWindow(manager.Handle(), MONITOR_DEFAULTTONEAREST), &monitor)) return;
         EditMode::Layout positions, defaults;
+        EditMode::ProfileCursor cursor;
         for (auto& pair : g_activeWidgets) {
             RECT r{};
             if (!GetWindowRect(pair.second->Handle(), &r)) return;
@@ -416,12 +417,9 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             LONG width = r.right - r.left, height = r.bottom - r.top;
             LONG x = monitor.rcWork.left + origin.x, y = monitor.rcWork.top + origin.y;
             if (command == SettingsPanel::Profile) {
-                LONG index = LONG(defaults.size());
-                int profile = panel.model.applied().profile;
-                x = profile == 1 ? monitor.rcWork.right - width - 12 : monitor.rcWork.left + 12;
-                y = monitor.rcWork.top + 12;
-                if (profile == 2) x += (width + 12) * index;
-                else y += (height + 12) * index;
+                auto point = cursor.place(monitor.rcWork, panel.model.applied().profile, width, height);
+                x = point.x;
+                y = point.y;
             }
             x = std::clamp(x, monitor.rcWork.left, std::max(monitor.rcWork.left, monitor.rcWork.right - width));
             y = std::clamp(y, monitor.rcWork.top, std::max(monitor.rcWork.top, monitor.rcWork.bottom - height));
@@ -429,12 +427,23 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         if (command == SettingsPanel::Back) {
             if (!panel.edit.undo(positions) || positions.size() != g_activeWidgets.size()) return;
-        } else if (command == SettingsPanel::Rescue) panel.edit.rescue(positions, monitor.rcWork);
+        } else if (command == SettingsPanel::Rescue) {
+            EditMode::Layout areas;
+            for (auto& display : EnumerateMonitors()) {
+                MONITORINFO info{sizeof(info)};
+                if (!GetMonitorInfoW(display.handle, &info)) return;
+                areas.push_back(info.rcWork);
+            }
+            if (areas.empty()) return;
+            panel.edit.rescue(positions, monitor.rcWork, areas);
+        }
         else panel.edit.restoreDefaultSkin(positions, defaults);
         size_t i = 0;
         for (auto& pair : g_activeWidgets) {
             auto r = positions[i++];
-            pair.second->SetPosition(r.left, r.top);
+            if (command == SettingsPanel::Rescue || command == SettingsPanel::Back)
+                pair.second->SetBounds(r);
+            else pair.second->SetPosition(r.left, r.top);
         }
         Save();
     };

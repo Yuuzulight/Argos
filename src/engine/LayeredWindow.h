@@ -34,6 +34,7 @@ public:
     void SetClickThrough(bool enabled);
     bool IsClickThrough() const { return m_clickThrough; }
 
+    void SetBounds(RECT bounds);
     void SetPosition(int screenX, int screenY);
     void PlaceOnMonitor(const std::vector<MonitorInfo>& monitors, int monitorIndex, int relX, int relY);
     // Starts (or restarts, if already running) a periodic WM_TIMER that
