@@ -150,7 +150,7 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
                     warn("expected AARRGGBB");
                     value = defaults.at(token);
                 }
-                if (prefs.high)
+                if (prefs.high && !(key == "FillColor" && value.substr(0, 2) == "00"))
                     value = defaults.at(token);
             }
             for (auto numeric : {"W", "H", "Gap", "Padding", "Radius", "Size", "X", "Y", "Monitor", "UpdateInterval"})

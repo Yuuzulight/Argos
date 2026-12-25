@@ -103,6 +103,9 @@ void fixture()
     assert(d.file == path.wstring() && d.line == 4 && d.key == "Background" && !d.fatal);
     auto &skin = *result.skin;
     assert(skin.prefs.reduced && skin.prefs.scale == 1.5f && skin.layout(context).h == 22);
+    assert(skin.prefs.hoverDurationMs() == 0);
+    Preferences normal{false, false, 1};
+    assert(normal.hoverDurationMs() > 0);
     Registry registry;
     int calls = 0;
     registry.callbacks["copy-text"] = [&](auto s) {

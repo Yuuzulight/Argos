@@ -8,6 +8,10 @@ struct Preferences
 {
     bool reduced, high;
     float scale;
+    unsigned hoverDurationMs() const
+    {
+        return reduced || high ? 0 : 100;
+    }
 };
 struct Provider
 {

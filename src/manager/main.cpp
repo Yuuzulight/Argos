@@ -320,8 +320,6 @@ void RefreshSkins(const SkinWatcher* changes = nullptr) {
     g_manager->SetEntries(g_entries);
 }
 
-}
-
 void ToggleSkin(size_t index) {
     if (index >= g_entries.size()) return;
     CaptureWidgets();

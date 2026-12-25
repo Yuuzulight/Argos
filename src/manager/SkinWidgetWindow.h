@@ -16,6 +16,8 @@ class SkinWidgetWindow : public LayeredWindow
     Registry registry;
     ComPtr<WidgetProvider> provider;
     std::vector<int> stops;
+    ULONGLONG hoverStart = 0;
+    static constexpr UINT_PTR hoverTimer = 2;
     int hover = -1, down = -1;
     bool moved = false;
     Bindings &actions(int i)
@@ -153,10 +155,13 @@ class SkinWidgetWindow : public LayeredWindow
             return;
         if (skin->card)
             ctx.FillRoundedRect(bounds(0), skin->radius, skin->background);
-        // Immediate state changes only, including when reduced motion is requested.
-        if (hover >= 0)
-            ctx.FillRoundedRect(bounds(hover), 3, D2D1::ColorF(0xffffff, 0.2f));
         skin->RenderMeters(ctx);
+        if (hover >= 0)
+        {
+            auto duration = skin->prefs.hoverDurationMs();
+            float progress = duration ? (std::min)(1.f, float(GetTickCount64() - hoverStart) / duration) : 1.f;
+            ctx.FillRoundedRect(bounds(hover), 3, D2D1::ColorF(0xffffff, 0.12f * progress));
+        }
         if (controls.focus >= 0)
         {
             auto r = bounds(stops[controls.focus]);
@@ -199,6 +204,22 @@ class SkinWidgetWindow : public LayeredWindow
             POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             switch (msg)
             {
+            case WM_TIMER:
+                if (w == hoverTimer)
+                {
+                    if (hover < 0 || GetTickCount64() - hoverStart >= skin->prefs.hoverDurationMs())
+                        KillTimer(hwnd, hoverTimer);
+                    Render();
+                    return 0;
+                }
+                break;
+            case WM_SYSKEYDOWN:
+                if (w == VK_F10 && GetKeyState(VK_SHIFT) < 0)
+                {
+                    menu();
+                    return 0;
+                }
+                break;
             case WM_GETOBJECT:
                 if (provider && LONG(l) == UiaRootObjectId)
                     return UiaReturnRawElementProvider(hwnd, w, l, provider.Get());
@@ -252,6 +273,9 @@ class SkinWidgetWindow : public LayeredWindow
                 if (hover != i)
                 {
                     hover = i;
+                    hoverStart = GetTickCount64();
+                    if (i >= 0 && skin->prefs.hoverDurationMs())
+                        SetTimer(hwnd, hoverTimer, 16, nullptr);
                     Render();
                 }
                 break;
