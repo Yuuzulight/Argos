@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "engine/Canvas.h"
 #include "engine/D2DContext.h"
 #include "engine/MonitorUtil.h"
 
@@ -20,7 +21,7 @@ public:
     LayeredWindow(const LayeredWindow&) = delete;
     LayeredWindow& operator=(const LayeredWindow&) = delete;
 
-    bool Create(const wchar_t* title, int screenX, int screenY, int widthPx, int heightPx);
+    bool Create(const wchar_t* title, int screenX, int screenY, DipSize canvas);
     void Destroy();
 
     HWND Handle() const { return m_hwnd; }
@@ -72,6 +73,8 @@ protected:
     D2DContext m_context;
     int m_screenX = 0;
     int m_screenY = 0;
+    bool ResizeCanvas(HWND hwnd, UINT dpi, int x, int y);
+    DipSize m_canvas{};
     int m_widthPx = 0;
     int m_heightPx = 0;
     UINT m_dpi = 96;

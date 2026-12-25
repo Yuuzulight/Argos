@@ -202,7 +202,7 @@ void SpawnWidget(SkinEntry& entry) {
     // bundled skin (and this canvas convention generally) targets the
     // same 260x140 DIP canvas argos_skin_demo.exe uses (design spec
     // section 7 / docs/2026-08-22-argos-plan-03-bundled-skins.md).
-    if (!widget->Create(entry.name.c_str(), 0, 0, 260, 140)) {
+    if (!widget->Create(entry.name.c_str(), 0, 0, kSkinCanvas)) {
         entry.loadFailed = true;
         entry.loadError = "failed to create widget window";
         entry.enabled = false;

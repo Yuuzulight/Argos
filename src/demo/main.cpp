@@ -45,7 +45,7 @@ public:
 int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
     static DemoWidget widget;
     auto monitors = EnumerateMonitors();
-    widget.Create(L"Argos Engine Demo", 0, 0, 260, 90);
+    widget.Create(L"Argos Engine Demo", 0, 0, { 260, 90 });
     widget.PlaceOnMonitor(monitors, 0, 40, 40);
     widget.Render();
 

@@ -103,7 +103,10 @@ target_include_directories(argos_seed_skins_test PRIVATE src)
 add_executable(argos_snap_test src/engine/Snap.cpp src/engine/SnapTest.cpp)
 target_include_directories(argos_snap_test PRIVATE src)
 
-foreach(test IN ITEMS argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_canvas_test src/engine/CanvasTest.cpp src/skin/IniParser.cpp)
+target_include_directories(argos_canvas_test PRIVATE src)
+
+foreach(test IN ITEMS argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()
