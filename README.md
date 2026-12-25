@@ -105,6 +105,14 @@ Kanji. Use `--dots` or `--kanji` to choose at startup. The bar reads
 `%LOCALAPPDATA%\Argos\settings.ini` every second. Choose Chroma (Wallpaper)
 in Manager and Apply to follow wallpaper changes. Windows High Contrast takes priority.
 
+In the existing `[Layout]` section, set `WorkspaceBackend` to `Auto` (default),
+`GlazeWM`, `Komorebi` or `WindowsVirtualDesktop`. Auto tries GlazeWM on
+`127.0.0.1:6123` first, then Komorebi on its default local socket and a
+private notification pipe. It keeps the connected manager until disconnect.
+Windows desktops appear while reconnecting, with retries up to 30 seconds
+apart. Numbers mode shows workspace names when available. Dots and Kanji
+show positions one through ten and switch to text for later selections.
+
 The bar draws through a software Direct2D DC. Windows controls final DWM
 composition and whether glass effects are visible. High Contrast uses opaque
 system colors. Unavailable sources and pills too wide to fit are omitted.

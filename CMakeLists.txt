@@ -56,13 +56,14 @@ add_library(argos_skin STATIC
     src/skin/Skin.cpp
     src/measures/Desktop.cpp
     src/measures/WindowsDesktop.cpp
+    src/measures/TilingIpc.cpp
     src/measures/Media.cpp
     src/measures/Gpu.cpp
     src/measures/Measure.cpp
     src/meters/Meter.cpp
 )
 target_include_directories(argos_skin PUBLIC src)
-target_link_libraries(argos_skin PUBLIC argos_engine dxgi windowsapp iphlpapi ole32 advapi32)
+target_link_libraries(argos_skin PUBLIC argos_engine dxgi ws2_32 crypt32 bcrypt windowsapp iphlpapi ole32 advapi32)
 
 add_executable(argos_skin_demo WIN32
     src/demo/skin_demo.cpp
@@ -170,3 +171,5 @@ target_link_libraries(argos_bar PRIVATE argos_chroma)
 target_link_libraries(argos_manager_v2_test PRIVATE argos_chroma)
 argos_logic_test(argos_wiring_test src/appbar/WiringTest.cpp src/skin/IniParser.cpp)
 target_link_libraries(argos_wiring_test PRIVATE argos_chroma)
+argos_logic_test(argos_tiling_test src/measures/TilingIpcTest.cpp)
+target_link_libraries(argos_tiling_test PRIVATE argos_skin)

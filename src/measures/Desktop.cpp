@@ -11,10 +11,18 @@ Text WorkspaceMeasure::ValueText() const {
     for (size_t i = 0; i < value->ids.size(); ++i) {
         if (i)
             out += L" ";
-        auto n = std::to_wstring(i + 1);
+        auto n = value->named ? value->ids[i] : std::to_wstring(i + 1);
         out += i == value->active ? L"[" + n + L"]" : n;
     }
     return out;
+}
+Text WorkspaceLabel(const Workspace &desktop, Text label, float measured, float available) {
+    if (measured <= 360 && measured <= available)
+        return label;
+    if (desktop.active >= desktop.ids.size())
+        return missing;
+    auto active = desktop.named ? desktop.ids[desktop.active] : std::to_wstring(desktop.active + 1);
+    return L"[" + active + L"]";
 }
 Text Ellipsize(Text text, const std::function<float(const Text &)> &width) {
     if (width(text) <= 360)

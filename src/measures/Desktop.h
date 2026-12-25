@@ -10,6 +10,7 @@ using Text = std::wstring;
 struct Workspace {
     std::vector<Text> ids;
     size_t active;
+    bool named = false;
 };
 struct Focus {
     Text title, app;
@@ -58,6 +59,7 @@ class WorkspaceMeasure : public Source<Workspace> {
     using Source::Source;
     Text ValueText() const override;
 };
+Text WorkspaceLabel(const Workspace &desktop, Text label, float measured, float available);
 Text Ellipsize(Text text, const std::function<float(const Text &)> &width);
 class ActiveWindowMeasure : public Source<Focus> {
   public:
