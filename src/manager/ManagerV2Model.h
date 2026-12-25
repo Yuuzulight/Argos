@@ -56,12 +56,17 @@ class ManagerV2Model
         std::optional<std::string> bytes;
         ~Snapshot()
         {
+            close();
+        }
+        void close()
+        {
             if (handle != INVALID_HANDLE_VALUE)
                 CloseHandle(handle);
+            handle = INVALID_HANDLE_VALUE;
         }
         bool read(const std::filesystem::path &path)
         {
-            handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+            handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                  OPEN_EXISTING, 0, nullptr);
             if (handle == INVALID_HANDLE_VALUE)
                 return GetLastError() == ERROR_FILE_NOT_FOUND;
@@ -210,6 +215,8 @@ class ManagerV2Model
                 DeleteFileW(tmp.c_str());
                 return false;
             }
+            // Windows can reject replacement while the destination is open.
+            disk.close();
             DWORD flags = MOVEFILE_WRITE_THROUGH | (baseline ? MOVEFILE_REPLACE_EXISTING : 0);
             if (ok && MoveFileExW(tmp.c_str(), path.c_str(), flags))
             {
