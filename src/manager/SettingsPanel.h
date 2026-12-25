@@ -1,6 +1,7 @@
 #pragma once
 #include "EditMode.h"
 #include "ManagerV2Model.h"
+#include "drawers/Popup.h"
 #include <functional>
 namespace argos
 {
@@ -24,8 +25,12 @@ struct SettingsPanel
         Rescue,
         Back,
         Reset,
-        Go
+        Go,
+        Calendar,
+        Media,
+        System
     };
+    drawers::Popup popup;
     HWND host{};
     ManagerV2Model model;
     EditMode edit;
@@ -82,10 +87,13 @@ struct SettingsPanel
         control(Edit, L"Edit mode", 326, 380, 100, L"BUTTON", BS_CHECKBOX);
         control(Rescue, L"Bring all widgets on screen", 434, 380, 180);
         control(Back, L"Undo layout", 622, 380, 104);
-        control(Reset, L"Restore defaults", 734, 380, 140);
+        control(Reset, L"Restore default skin", 734, 380, 140);
         control(Go, L"Go to field", 326, 520, 126);
         control(Revert, L"Revert", 660, 520, 100);
         control(Apply, L"Apply", 770, 520, 104);
+        control(Calendar, L"Calendar", 326, 570, 164);
+        control(Media, L"Media", 518, 570, 164);
+        control(System, L"System", 710, 570, 164);
         sync();
     }
     void sync()
@@ -108,6 +116,11 @@ struct SettingsPanel
     }
     void command(int id, int event)
     {
+        if (id >= Calendar && id <= System && event == BN_CLICKED)
+        {
+            popup.show(item(id), static_cast<drawers::Kind>(id - Calendar), model.live().theme);
+            return;
+        }
         if (id >= ThemeId && id <= Profile && event == CBN_SELCHANGE)
         {
             auto index = [&](int n) { return int(SendMessageW(item(n), CB_GETCURSEL, 0, 0)); };
@@ -136,14 +149,19 @@ struct SettingsPanel
             case Undo:
                 model.undo();
                 break;
-            case Apply:
-                model.apply(path);
-                break;
+            case Apply: {
+                bool changed = model.applied().profile != model.live().profile;
+                if (model.apply(path) && changed && layout)
+                    layout(Profile);
+            }
+            break;
             case Revert:
                 model.revert();
                 break;
             case Edit:
                 edit.toggle();
+                if (layout)
+                    layout(Edit);
                 break;
             case Go:
                 if (auto &e = model.strip())

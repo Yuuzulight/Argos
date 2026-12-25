@@ -36,10 +36,6 @@ void ManagerWindow::OnPaint(D2DContext& ctx, float dipWidth, float dipHeight) {
             auto message = L"Line " + std::to_wstring(e->line) + L"  " + e->field + L"  " + e->expected;
             ctx.DrawText({326, 420, dipWidth - 24, 510}, message.c_str(), format.Get(), D2D1::ColorF(0x981515));
         }
-        if (panel.edit.enabled) {
-            for (auto x : panel.edit.guides(326, 874))
-                ctx.FillRoundedRect({float(x), 570, float(x+1), dipHeight}, 0, D2D1::ColorF(0x404080));
-        }
     }
     D2D1_RECT_F refreshRect{ kRefreshButtonX, kRefreshButtonY,
                              kRefreshButtonX + kRefreshButtonW, kRefreshButtonY + kRefreshButtonH };

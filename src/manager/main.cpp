@@ -256,13 +256,28 @@ void SpawnWidget(SkinEntry& entry) {
         widget->positionLocked = state.locked;
         SetTopmost(widget->Handle(), state.topmost);
     }
-    widget->snap = [self = widget.get()](POINT p) { return SnapDrag(*self, p); };
-    widget->onMoved = Save;
+    auto dragStarted = std::make_shared<bool>(false);
+    widget->snap = [self = widget.get(), dragStarted](POINT p) {
+        if (!*dragStarted && g_manager->panel.edit.enabled) {
+            EditMode::Layout before;
+            for (auto& pair : g_activeWidgets) {
+                RECT r{};
+                if (!GetWindowRect(pair.second->Handle(), &r)) return SnapDrag(*self, p);
+                before.push_back(r);
+            }
+            g_manager->panel.edit.history.push_back(std::move(before));
+            *dragStarted = true;
+        }
+        return SnapDrag(*self, p);
+    };
+    widget->onMoved = [dragStarted] { *dragStarted = false; Save(); };
     widget->SetClickThrough(clickThrough);
     widget->SetSkin(std::move(loaded.skin),entry.name,g_manager->Handle());
+    widget->editing = g_manager->panel.edit.enabled;
     widget->PlaceOnMonitor(g_monitors, monitorIndex, x, y);
     widget->Render();
     widget->SetUpdateTimer(static_cast<UINT>(intervalMs));
+    g_manager->panel.edit.history.clear();
     g_activeWidgets[entry.iniPath] = std::move(widget);
 }
 
@@ -276,6 +291,7 @@ void SyncWidgetsToEntries() {
         auto entryIt = std::find_if(g_entries.begin(), g_entries.end(),
             [&](const SkinEntry& e) { return e.iniPath == it->first; });
         if (entryIt == g_entries.end() || !entryIt->enabled) {
+            g_manager->panel.edit.history.clear();
             it = g_activeWidgets.erase(it);
         } else {
             ++it;
@@ -382,6 +398,13 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     panel.create(manager.Handle(), (custom ? fs::path(g_skinsDir) : g_statePath.parent_path()) / L"settings.ini");
     RegisterHotKey(manager.Handle(), 1, MOD_WIN | MOD_ALT | MOD_NOREPEAT, 'E');
     panel.layout = [&](int command) {
+        if (command == SettingsPanel::Edit) {
+            for (auto& pair : g_activeWidgets) {
+                pair.second->editing = panel.edit.enabled;
+                pair.second->Render();
+            }
+            return;
+        }
         MONITORINFO monitor{sizeof(MONITORINFO)};
         if (!GetMonitorInfoW(MonitorFromWindow(manager.Handle(), MONITOR_DEFAULTTONEAREST), &monitor)) return;
         EditMode::Layout positions, defaults;
@@ -389,7 +412,19 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             RECT r{};
             if (!GetWindowRect(pair.second->Handle(), &r)) return;
             positions.push_back(r);
-            LONG x = monitor.rcWork.left + 40, y = monitor.rcWork.top + 40 + LONG(defaults.size()) * 150;
+            auto origin = pair.second->DefaultPosition();
+            LONG width = r.right - r.left, height = r.bottom - r.top;
+            LONG x = monitor.rcWork.left + origin.x, y = monitor.rcWork.top + origin.y;
+            if (command == SettingsPanel::Profile) {
+                LONG index = LONG(defaults.size());
+                int profile = panel.model.applied().profile;
+                x = profile == 1 ? monitor.rcWork.right - width - 12 : monitor.rcWork.left + 12;
+                y = monitor.rcWork.top + 12;
+                if (profile == 2) x += (width + 12) * index;
+                else y += (height + 12) * index;
+            }
+            x = std::clamp(x, monitor.rcWork.left, std::max(monitor.rcWork.left, monitor.rcWork.right - width));
+            y = std::clamp(y, monitor.rcWork.top, std::max(monitor.rcWork.top, monitor.rcWork.bottom - height));
             defaults.push_back({x, y, x + r.right - r.left, y + r.bottom - r.top});
         }
         if (command == SettingsPanel::Back) {
@@ -399,7 +434,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         size_t i = 0;
         for (auto& pair : g_activeWidgets) {
             auto r = positions[i++];
-            SetWindowPos(pair.second->Handle(), nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+            pair.second->SetPosition(r.left, r.top);
         }
         Save();
     };
@@ -446,6 +481,13 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             continue;
         }
         if(msg.hwnd==manager.Handle() && msg.message==WM_APP+78) RefreshSkins();
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && IsChild(manager.Handle(), msg.hwnd)) {
+            int id = GetDlgCtrlID(msg.hwnd);
+            if (id >= SettingsPanel::Calendar && id <= SettingsPanel::System) {
+                panel.command(id, BN_CLICKED);
+                continue;
+            }
+        }
         if (IsChild(manager.Handle(), msg.hwnd) && IsDialogMessageW(manager.Handle(), &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
