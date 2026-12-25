@@ -75,7 +75,7 @@ and are excluded from CTest and the package.
 
 From the Release build directory run `cpack -G ZIP -C Release`. The archive
 includes ArgosManager.exe and argos_bar.exe with the static MSVC runtime,
-four starter skins, README, LICENSE, CHANGELOG and the skin format guide. The Windows workflow builds, tests and
+four starter skins, README, LICENSE, NOTICE, CHANGELOG and the skin format guide. The Windows workflow builds, tests and
 packages on pull requests and main. Manual runs and the `v1.0.0` tag also
 upload the ZIP as an Actions artifact for review. Publishing a GitHub
 release is a separate step.
@@ -103,4 +103,4 @@ system colors. Unavailable sources and pills too wide to fit are omitted.
 
 ## License
 
-Argos is distributed under the [MIT License](LICENSE). Copyright (c) 2026 Mashiron Labs.
+Argos is distributed under [Mashiron License 1.0 (Mashiron-1.0)](LICENSE). See [NOTICE](NOTICE) for attribution.
