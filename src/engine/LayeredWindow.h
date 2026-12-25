@@ -48,6 +48,7 @@ public:
     // needing to know the window's actual pixel size.
     virtual void OnPaint(D2DContext& ctx, float dipWidth, float dipHeight) {}
     virtual void OnDpiChanged(UINT newDpi) {}
+    virtual void OnDragFinished() {}
     virtual void OnTimer() {}
     virtual void OnKeyDown(WPARAM vk) {}
     // Called from WM_DESTROY. The library itself never posts a quit

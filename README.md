@@ -1,22 +1,43 @@
 # Argos
 
 A native C++/Win32 desktop widget/skin engine for Windows — draws
-transparent, always-on-top "widgets" showing live system data (clock,
+transparent, optionally always-on-top "widgets" showing live system data (clock,
 CPU/RAM/disk usage), configured via plain-text skin files. Not a taskbar
 replacement; Argos never touches, injects into, or patches `explorer.exe`
 or any other process — every widget is Argos's own window, drawn with
 standard Win32/Direct2D APIs.
 
-## Status
+## Using the v1.0 portable build
 
-Under active development. The rendering/window engine, the skin format
-(INI-style config parser, the four v1 measures, the two v1 meters, and a
-skin loader), the four bundled v1 skins (Clock, CPU, RAM, Disk, under
-`skins/`), and the manager application (lists installed skins, enables/
-disables them, and refreshes/reloads on change — `argos_manager.exe`) are
-built; persistence/auto-start and the installer are still to come. See
-`docs/2026-08-19-argos-design.md` for the full design and
-`docs/SKIN_FORMAT.md` for the skin config format.
+Extract the whole ZIP to a stable folder on Windows 10 or 11 and run
+`argos_manager.exe`. Keep the adjacent `skins` folder. The executable is
+unsigned and SmartScreen may warn on first launch. Verify the source before
+choosing **More info** and **Run anyway**.
+
+On startup Argos copies missing Clock, CPU, RAM and Disk folders into
+`%LOCALAPPDATA%\Argos\Skins`. Existing folders are left alone, including
+renamed or edited INIs. To restore one sample, exit Argos, move its folder
+outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
+
+- Click a row to enable or disable a widget. Drag the widget to move it.
+  Refresh rescans folders and reloads changed files.
+- Close hides the manager. Left-click its tray icon to reopen. Right-click
+  for Open, Reload, Start at login, per-widget Click through and Always on
+  top, or Exit. Turn off click-through before dragging.
+- Argos stores enabled flags, monitor-relative pixel offsets, click-through
+  and topmost settings in `%LOCALAPPDATA%\Argos\state.ini`. Saved settings
+  override skin defaults. Exit and move the file aside to reset. Check
+  `argos.log` in the same directory for load and save errors.
+  If startup cannot read the file, changes stay in memory for that session.
+  Unlock or repair the file and restart to resume saving. After a successful
+  load, Argos retries failed writes on exit even with no widgets enabled.
+- Start at login is opt-in. It sets the `Argos` value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` to the quoted
+  executable path plus `--tray`. Toggle it off before moving or removing
+  the program. You can also delete just that value manually. Exit before
+  deleting the extracted files. Your local profile remains.
+- Pass a custom directory, e.g. `argos_manager.exe skins`, to preview
+  other skins without seeding or reading/writing the default state.
 
 ## Building
 
@@ -31,27 +52,24 @@ Ninja separately):
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build -j 2
+ctest --test-dir build --output-on-failure -j 1
 ```
 
 Ninja is a single-config generator, so `CMAKE_BUILD_TYPE` has to be
 chosen at configure time -- use `Debug` in place of `Release` above for a
 debug build.
 
-This produces `build\argos_engine_demo.exe`, a proving executable for the
-rendering engine. Close it like any normal window (Alt+F4, or its
-taskbar entry) -- it exits cleanly.
+The four headless tests cover parsing, directory scans, persistence with
+mocked login settings, and skin installation in temporary directories.
+Assertions remain active in Release. The two demo executables are graphical
+and are excluded from CTest and the package.
 
-This also produces `build\argos_skin_demo.exe`, which loads and renders
-`test_skins\demo\skin.ini` (run it from the repo root so that relative
-path resolves, or pass a skin path as its one command-line argument), and
-`build\argos_ini_parser_test.exe`, an assert-based check of the INI
-parser.
+## Packaging
 
-`build\argos_manager.exe` is the manager application. By default it
-scans `%LOCALAPPDATA%\Argos\Skins\` (empty until the installer exists, or
-you copy skin folders there yourself) -- pass a directory as its one
-command-line argument to point it elsewhere instead, e.g. the repo's own
-bundled skins: `build\argos_manager.exe skins`.
-`build\argos_skin_registry_test.exe` is an assert-based check of the
-manager's skin-directory scanner.
+From the Release build directory run `cpack -G ZIP -C Release`. The archive
+includes the manager with the static MSVC runtime, four bundled skins,
+README and skin format guide. The Windows workflow builds, tests and
+packages on pull requests and main. Manual runs and the `v1.0.0` tag also
+upload the ZIP as an Actions artifact for review. Publishing a GitHub
+release is a separate step.

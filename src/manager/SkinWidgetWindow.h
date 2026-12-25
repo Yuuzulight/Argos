@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <functional>
 #include "engine/LayeredWindow.h"
 #include "skin/Skin.h"
 
@@ -13,6 +14,9 @@ namespace argos {
 // widget itself") -- no drag code needed here.
 class SkinWidgetWindow : public LayeredWindow {
 public:
+    std::function<void()> onMoved;
+    void OnDragFinished() override { if (onMoved) onMoved(); }
+
     void SetSkin(std::unique_ptr<Skin> skin) { m_skin = std::move(skin); }
 
     void OnPaint(D2DContext& ctx, float, float) override {

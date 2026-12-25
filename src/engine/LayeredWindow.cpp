@@ -160,6 +160,7 @@ LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         if (m_dragging) {
             m_dragging = false;
             ReleaseCapture();
+            OnDragFinished();
         }
         return 0;
     // Fires whenever this window loses mouse capture for any reason --
@@ -169,7 +170,10 @@ LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
     // WM_LBUTTONUP would leave m_dragging stuck true, and the window would
     // start following the cursor on the next plain hover (no button held).
     case WM_CAPTURECHANGED:
-        m_dragging = false;
+        if (m_dragging) {
+            m_dragging = false;
+            OnDragFinished();
+        }
         return 0;
     case WM_DPICHANGED: {
         m_dpi = HIWORD(wParam);

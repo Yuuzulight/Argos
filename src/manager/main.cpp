@@ -1,4 +1,8 @@
+#define NOMINMAX
 #include <windows.h>
+#include <fstream>
+#include "persistence/State.h"
+#include "persistence/SeedSkins.h"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <algorithm>
@@ -11,6 +15,7 @@
 #include "manager/SkinWidgetWindow.h"
 
 using namespace argos;
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -28,6 +33,78 @@ std::wstring DefaultSkinsDir() {
     }
     if (path) CoTaskMemFree(path);
     return result;
+}
+
+Profile g_profile;
+fs::path g_statePath;
+
+void Log(const std::string& message) {
+    if (!g_statePath.empty())
+        std::ofstream(g_statePath.parent_path() / L"argos.log", std::ios::app) << message << '\n';
+}
+
+void CaptureWidgets() {
+    g_monitors = EnumerateMonitors();
+    for (const auto& entry : g_entries) {
+        auto it = g_activeWidgets.find(entry.iniPath);
+        if (it == g_activeWidgets.end()) continue;
+        auto& widget = *it->second;
+        POINT p{ widget.ScreenX(), widget.ScreenY() };
+        int index = MonitorIndexAtPoint(g_monitors, p);
+        if (index < 0) index = 0;
+        if (!g_monitors.empty()) {
+            p.x -= g_monitors[index].rect.left;
+            p.y -= g_monitors[index].rect.top;
+        }
+        bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        g_profile.widgets[entry.name] = { true, index, static_cast<int>(p.x), static_cast<int>(p.y),
+                                widget.IsClickThrough(), topmost };
+    }
+}
+
+void Save() {
+    CaptureWidgets();
+    if (!g_statePath.empty() && !g_profile.SaveChanges())
+        Log("Could not save state.ini");
+}
+
+void SetTopmost(HWND hwnd, bool topmost) {
+    SetWindowPos(hwnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+constexpr UINT kWidgetBase = 100;
+
+void BuildWidgetMenu(HMENU menu) {
+    for (size_t i = 0; i < g_entries.size(); ++i) {
+        const auto& entry = g_entries[i];
+        auto it = g_activeWidgets.find(entry.iniPath);
+        if (it == g_activeWidgets.end()) continue;
+        HMENU options = CreatePopupMenu();
+        if (!options) continue;
+        auto& widget = *it->second;
+        bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        AppendMenuW(options, widget.IsClickThrough() ? MF_CHECKED : MF_STRING,
+                    kWidgetBase + 2 * i, L"Click through");
+        AppendMenuW(options, topmost ? MF_CHECKED : MF_STRING,
+                    kWidgetBase + 2 * i + 1, L"Always on top");
+        if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(options), entry.name.c_str()))
+            DestroyMenu(options);
+    }
+}
+
+void WidgetCommand(UINT command) {
+    size_t index = (command - kWidgetBase) / 2;
+    if (index >= g_entries.size()) return;
+    auto it = g_activeWidgets.find(g_entries[index].iniPath);
+    if (it == g_activeWidgets.end()) return;
+    auto& widget = *it->second;
+    if (command % 2) {
+        SetTopmost(widget.Handle(), !(GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST));
+    } else {
+        widget.SetClickThrough(!widget.IsClickThrough());
+    }
+    Save();
 }
 
 // Loads entry.iniPath and, on success, creates and shows its widget
@@ -51,6 +128,7 @@ void SpawnWidget(SkinEntry& entry) {
     if (!loaded.skin) {
         entry.loadFailed = true;
         entry.loadError = loaded.error;
+        Log(loaded.error);
         entry.enabled = false;
         return; // widget destructs here (goes out of scope), nothing shown
     }
@@ -62,7 +140,20 @@ void SpawnWidget(SkinEntry& entry) {
     int monitorIndex = loaded.skin->widget.monitorIndex;
     int x = loaded.skin->widget.x;
     int y = loaded.skin->widget.y;
-    widget->SetClickThrough(loaded.skin->widget.clickThrough);
+    bool clickThrough = loaded.skin->widget.clickThrough;
+    auto saved = g_profile.widgets.find(entry.name);
+    if (saved != g_profile.widgets.end()) {
+        const auto& state = saved->second;
+        monitorIndex = state.monitor;
+        x = state.x;
+        y = state.y;
+        POINT p = MonitorRelativeToVirtualDesktop(g_monitors, monitorIndex, x, y);
+        if (MonitorIndexAtPoint(g_monitors, p) < 0) x = y = 0;
+        clickThrough = state.clickThrough;
+        SetTopmost(widget->Handle(), state.topmost);
+    }
+    widget->onMoved = Save;
+    widget->SetClickThrough(clickThrough);
     widget->SetSkin(std::move(loaded.skin));
     widget->PlaceOnMonitor(g_monitors, monitorIndex, x, y);
     widget->Render();
@@ -101,10 +192,15 @@ void RefreshSkins() {
     std::map<std::wstring, FILETIME> oldTimes;
     for (const auto& e : g_entries) oldTimes[e.iniPath] = e.lastWriteTime;
 
+    CaptureWidgets();
     MergeSkinsScan(g_entries, *fresh);
 
     for (auto& entry : g_entries) {
         auto it = oldTimes.find(entry.iniPath);
+        if (it == oldTimes.end()) {
+            auto saved = g_profile.widgets.find(entry.name);
+            entry.enabled = saved != g_profile.widgets.end() && saved->second.enabled;
+        }
         bool changed = it != oldTimes.end() &&
                        CompareFileTime(&it->second, &entry.lastWriteTime) != 0;
         if (changed && entry.enabled) {
@@ -120,8 +216,12 @@ void RefreshSkins() {
 
 void ToggleSkin(size_t index) {
     if (index >= g_entries.size()) return;
-    g_entries[index].enabled = !g_entries[index].enabled;
+    CaptureWidgets();
+    auto& entry = g_entries[index];
+    if (entry.enabled) g_profile.widgets[entry.name].enabled = false;
+    entry.enabled = !entry.enabled;
     SyncWidgetsToEntries();
+    Save();
     g_manager->SetEntries(g_entries);
 }
 
@@ -131,20 +231,48 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int argc = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return 1;
-    g_skinsDir = argc > 1 && argv[1][0] ? argv[1] : DefaultSkinsDir();
+    bool hidden = argc > 1 && std::wstring(argv[1]) == L"--tray";
+    bool custom = argc > 1 && argv[1][0] && !hidden;
+    g_skinsDir = custom ? argv[1] : DefaultSkinsDir();
     LocalFree(argv);
-    g_monitors = EnumerateMonitors();
+    if (g_skinsDir.empty()) return 1;
+    wchar_t exe[32768];
+    DWORD length = GetModuleFileNameW(nullptr, exe, 32768);
+    if (!length || length >= 32768) return 1;
+    AutoStart startup(CurrentUserRunValue(), exe);
+    if (!custom) {
+        // Keep one writer for the default profile for the process lifetime.
+        HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\ArgosManager");
+        if (!lock || GetLastError() == ERROR_ALREADY_EXISTS) return 1;
+        std::error_code ec;
+        fs::create_directories(g_skinsDir, ec);
+        if (ec) return 1;
+        g_statePath = fs::path(g_skinsDir).parent_path() / L"state.ini";
+        if (!SeedSkins(fs::path(exe).parent_path() / L"skins", g_skinsDir))
+            Log("Could not install all bundled skins");
+        if (!g_profile.Open(g_statePath))
+            Log("Could not load state.ini. Saving disabled until a successful restart.");
+    }
 
-    static ManagerWindow manager;
-    if (!manager.Create(L"Argos Manager", 400, 100, 320, 400)) return 1;
+    ManagerWindow manager;
+    if (!manager.Create(L"Argos Manager", 400, 100, 320, 400, false)) return 1;
     g_manager = &manager;
     manager.onToggleRequested = [](size_t index) { ToggleSkin(index); };
     manager.onRefreshRequested = []() { RefreshSkins(); };
 
-    RefreshSkins(); // initial scan
+    manager.onSave = []() {
+        if (g_statePath.empty()) return;
+        CaptureWidgets();
+        if (!g_profile.SaveOnExit(!g_activeWidgets.empty()))
+            Log("Could not save state.ini on exit");
+    };
+    manager.onBuildWidgetMenu = BuildWidgetMenu;
+    manager.onWidgetCommand = WidgetCommand;
+    RefreshSkins();
+    manager.StartTray(startup, hidden);
 
     MSG msg;
-    while (GetMessageW(&msg, nullptr, 0, 0)) {
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

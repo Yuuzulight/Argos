@@ -1,5 +1,8 @@
 #pragma once
 #include <functional>
+#include <windows.h>
+#include <shellapi.h>
+#include "persistence/AutoStart.h"
 #include <vector>
 #include "engine/D2DWindow.h"
 #include "manager/SkinRegistry.h"
@@ -15,6 +18,10 @@ namespace argos {
 // list/enable/disable/refresh, no property editor).
 class ManagerWindow : public D2DWindow {
 public:
+    void StartTray(AutoStart& startup, bool hidden);
+    std::function<void()> onSave;
+    std::function<void(HMENU)> onBuildWidgetMenu;
+    std::function<void(UINT)> onWidgetCommand;
     void SetEntries(std::vector<SkinEntry> entries);
 
     // index into the vector last passed to SetEntries().
@@ -26,6 +33,13 @@ public:
     void OnDestroy() override;
 
 private:
+    LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) override;
+    void ShowMenu();
+    void Open();
+    NOTIFYICONDATAW m_icon{};
+    bool m_inTray = false;
+    UINT m_taskbarCreated = 0;
+    AutoStart* m_startup = nullptr;
     std::vector<SkinEntry> m_entries;
 };
 

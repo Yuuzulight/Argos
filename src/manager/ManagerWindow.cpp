@@ -71,6 +71,83 @@ void ManagerWindow::OnLButtonUp(float dipX, float dipY) {
     }
 }
 
+namespace {
+constexpr UINT kTrayMessage = WM_APP + 1;
+enum Command : UINT { OpenManager = 1, Reload, Login, Exit };
+}
+
+void ManagerWindow::Open() {
+    ShowWindow(Handle(), SW_RESTORE);
+    SetForegroundWindow(Handle());
+}
+
+void ManagerWindow::StartTray(AutoStart& startup, bool hidden) {
+    m_startup = &startup;
+    m_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    m_icon.cbSize = sizeof(m_icon);
+    m_icon.hWnd = Handle();
+    m_icon.uID = 1;
+    m_icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    m_icon.uCallbackMessage = kTrayMessage;
+    m_icon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wcscpy_s(m_icon.szTip, L"Argos");
+    m_inTray = Shell_NotifyIconW(NIM_ADD, &m_icon) != FALSE;
+    if (!hidden || !m_inTray) ShowWindow(Handle(), SW_SHOWNOACTIVATE);
+}
+
+void ManagerWindow::ShowMenu() {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, OpenManager, L"Open manager");
+    AppendMenuW(menu, MF_STRING, Reload, L"Reload skins");
+    auto enabled = m_startup->Enabled();
+    AppendMenuW(menu, !enabled ? MF_GRAYED : *enabled ? MF_CHECKED : MF_STRING,
+                Login, L"Start at login");
+    if (onBuildWidgetMenu) onBuildWidgetMenu(menu);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, Exit, L"Exit");
+
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    SetForegroundWindow(Handle());
+    UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                  cursor.x, cursor.y, 0, Handle(), nullptr);
+    PostMessageW(Handle(), WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    switch (command) {
+    case 0: break;
+    case OpenManager: Open(); break;
+    case Reload: onRefreshRequested(); break;
+    case Login:
+        if (!m_startup->Toggle()) MessageBeep(MB_ICONERROR);
+        break;
+    case Exit: DestroyWindow(Handle()); break;
+    default:
+        if (onWidgetCommand) onWidgetCommand(command);
+    }
+}
+
+LRESULT ManagerWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (m_taskbarCreated && msg == m_taskbarCreated) {
+        m_inTray = Shell_NotifyIconW(NIM_ADD, &m_icon) != FALSE;
+        if (!m_inTray) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        return 0;
+    }
+    if (msg == kTrayMessage && m_inTray) {
+        if (lParam == WM_RBUTTONUP) ShowMenu();
+        if (lParam == WM_LBUTTONUP) Open();
+        return 0;
+    }
+    if (msg == WM_CLOSE && m_inTray) {
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+    }
+    if (msg == WM_QUERYENDSESSION && onSave) onSave();
+    return D2DWindow::WndProc(hwnd, msg, wParam, lParam);
+}
+
 void ManagerWindow::OnDestroy() {
+    if (onSave) onSave();
+    if (m_inTray) Shell_NotifyIconW(NIM_DELETE, &m_icon);
     PostQuitMessage(0);
 }
