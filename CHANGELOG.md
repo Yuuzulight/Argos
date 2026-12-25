@@ -8,7 +8,8 @@ Argos v1.0.0 is licensed under the [MIT License](LICENSE).
   widgets from INI files. Start with Clock, CPU, RAM and Disk. Combine text,
   bars, sparklines, arcs and rounded rectangles. Live reload keeps the last
   working skin when an edit fails.
-- **Manager v2.** Preview themes, scale, tint and layouts before applying.
+- **Manager v2.** Preview themes, scale and tint. Select a layout before
+  applying changes.
   Toggle Edit Mode guides with Win+Alt+E and undo layout changes in the
   current session. Argos Chroma extracts a palette from the wallpaper and
   follows changes. Palette tests check WCAG AA text contrast (4.5:1).
