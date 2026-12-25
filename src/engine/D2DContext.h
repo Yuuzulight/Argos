@@ -50,7 +50,7 @@ public:
     void BeginDraw(const D2D1_COLOR_F& clearColor = D2D1::ColorF(0, 0.0f));
     // Ends the Direct2D draw and composites the frame onto hwnd at screen
     // position (screenX, screenY) with full per-pixel alpha.
-    void EndDrawAndPresent(HWND hwnd, int screenX, int screenY);
+    bool EndDrawAndPresent(HWND hwnd, int screenX, int screenY);
     // Ends the draw for HWND-render-target mode. Unlike
     // EndDrawAndPresent() (the DC/layered path's manual blit),
     // ID2D1HwndRenderTarget presents to its window automatically on

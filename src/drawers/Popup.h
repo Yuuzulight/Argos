@@ -14,7 +14,7 @@ class Popup
         if (!motion.open || kind != Kind::Media || i < 0 || i >= 3)
             return;
         if (external) {
-            data.invoke(i);
+            presented.invoke(i);
             return;
         }
         INPUT input[2]{};
@@ -46,6 +46,7 @@ class Popup
     DrawerLayout layout{};
     Calendar calendar{{2000, 1, 1}};
     LiveData data;
+    PresentedMedia presented;
     SystemSampler sampler;
     bool external = false;
     System &system = data.system;
@@ -112,6 +113,7 @@ class Popup
     {
         if (!motion.open)
             return;
+        presented.commit({}, false);
         KillTimer(hwnd, 2);
         if (!restore)
             motion.restore = {};
@@ -166,6 +168,7 @@ class Popup
         if (alpha == 1 && motion.open)
             KillTimer(hwnd, 1);
         arrangeButtons();
+        const auto frame = data;
         ctx.BeginDraw();
         auto target = ctx.DrawingTarget();
         target->SetTransform(D2D1::Matrix3x2F::Translation(margin, margin));
@@ -251,8 +254,9 @@ class Popup
         }
         target->PopAxisAlignedClip();
         target->SetTransform(D2D1::Matrix3x2F::Identity());
-        ctx.EndDrawAndPresent(hwnd, int((layout.bounds.left - margin) * dpi),
+        bool ok = ctx.EndDrawAndPresent(hwnd, int((layout.bounds.left - margin) * dpi),
                               int((layout.bounds.top - margin + motion.offset(now, reduced, layout.above)) * dpi));
+        presented.commit(frame, ok && font && alpha > 0 && motion.open && kind == Kind::Media);
     }
 
   public:

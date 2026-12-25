@@ -103,7 +103,14 @@ int main() {
     for (int i = 0; i < 3; ++i) assert(painted.invoke(i));
     assert((sent == std::vector<Transport>{Transport::Prev, Transport::PlayPause, Transport::Next}));
     assert(!painted.invoke(3) && !replacement);
-    assert(!next.invoke(1) && replacement == 1);
+    drawers::PresentedMedia actions;
+    actions.commit(painted, true);
+    assert(actions.invoke(1) && sent.size() == 4);
+    actions.commit(next, false);
+    for (int i = 0; i < 3; ++i) assert(!actions.invoke(i));
+    assert(replacement == 0 && sent.size() == 4);
+    actions.commit(next, true);
+    assert(!actions.invoke(1) && replacement == 1);
     next.bind({});
     assert(!next.invoke(1) && next.media.title.empty() && replacement == 1);
 }

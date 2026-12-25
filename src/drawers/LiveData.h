@@ -24,6 +24,15 @@ struct LiveData {
         return index >= 0 && index < 3 && command && command(actions[index]);
     }
 };
+// Keep input bound to the last successful layered-window presentation.
+class PresentedMedia {
+    LiveData actionable;
+public:
+    void commit(const LiveData &frame, bool presented) {
+        actionable.send = presented ? frame.send : SessionControl{};
+    }
+    bool invoke(int i) const { return actionable.invoke(i); }
+};
 struct SystemSampler {
     System system;
     uint64_t previousIdle = 0, previousTotal = 0;
