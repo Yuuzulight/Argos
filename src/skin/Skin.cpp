@@ -100,6 +100,12 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
                                                     "Radius",
                                                     "Measure",
                                                     "Drive",
+                                                    "Format",
+                                                    "Samples",
+                                                    "StrokeWidth",
+                                                    "CornerRadius",
+                                                    "BorderWidth",
+                                                    "BorderColor",
                                                     "Meter",
                                                     "MeasureName",
                                                     "Font",
@@ -153,9 +159,13 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
                     warn("unknown action or invalid argument, binding disabled");
                     value.clear();
                 }
-            if (key == "Color" || key == "FillColor" || key == "TrackColor" || key == "Background")
+            if (key == "Color" || key == "FillColor" || key == "TrackColor" || key == "BorderColor" ||
+                key == "Background")
             {
-                auto token = key == "Color"        ? "text"
+                auto token = key == "Color"         ? "text"
+                             : key == "BorderColor" ? "border"
+                             : key == "FillColor" && section.Find("Meter") && *section.Find("Meter") == "RoundRect"
+                                 ? "surface"
                              : key == "FillColor"  ? "accent"
                              : key == "TrackColor" ? "surface"
                                                    : "bg";
@@ -186,11 +196,15 @@ SkinLoadResult argos::LoadSkin(const std::wstring &iniPath, D2DContext &ctx, con
         }
         if (prefs.high && section.Find("Meter"))
         {
-            for (auto key : {"Color", "FillColor", "TrackColor"})
+            for (auto key : {"Color", "FillColor", "TrackColor", "BorderColor"})
                 if (!section.Find(key))
-                    section.entries.emplace_back(key, defaults.at(key == std::string("Color")       ? "text"
-                                                                  : key == std::string("FillColor") ? "accent"
-                                                                                                    : "surface"));
+                    section.entries.emplace_back(
+                        key, defaults.at(key == std::string("BorderColor") ? "border"
+                                         : key == std::string("FillColor") && *section.Find("Meter") == "RoundRect"
+                                             ? "surface"
+                                         : key == std::string("Color")     ? "text"
+                                         : key == std::string("FillColor") ? "accent"
+                                                                           : "surface"));
         }
     }
     auto bind = [](const IniSection &sec, Bindings &actions) {

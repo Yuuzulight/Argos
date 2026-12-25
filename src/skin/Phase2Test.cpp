@@ -142,6 +142,20 @@ void fixture()
     std::ofstream(path) << "[Widget]\nX=42\nY=63\n";
     auto fixed = LoadSkin(path.wstring(), context, mock);
     assert(fixed.skin && fixed.skin->frame.w == 260 && fixed.skin->widget.x == 42 && !fixed.skin->stack);
+    // Exercise v1.1 meters in a themed stack without a render target or GPU measure.
+    mock.p = {false, false, 1};
+    std::ofstream(path) << "[Widget]\nLayout=HStack\nGap=2\n"
+                           "[Time]\nMeasure=Clock\nFormat=%Y\n"
+                           "[Panel]\nMeter=RoundRect\nW=10\nH=20\nBorderColor=@border\nBorderWidth=1\nCornerRadius="
+                           "4\nOnClick=toggle-lock\n"
+                           "[History]\nMeter=Sparkline\nMeasureName=Time\nSamples=10\nStrokeWidth=1\nW=50\nH=20\n"
+                           "[Dial]\nMeter=Ring\nMeasureName=Time\nW=20\nH=20\n";
+    auto combined = LoadSkin(path.wstring(), context, mock);
+    assert(combined.skin && combined.diagnostics.empty());
+    combined.skin->UpdateMeasures();
+    assert(combined.skin->layout(context).w == 84);
+    assert(combined.skin->meters.at(0)->actions[0] == "toggle-lock");
+    assert(combined.skin->meters.at(2)->m_bounds.left == 64);
     fs::remove(path);
     fs::remove(dir / "theme.ini");
     fs::remove(dir / "Card");
