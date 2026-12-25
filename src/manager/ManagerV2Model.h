@@ -49,6 +49,47 @@ struct ErrorStrip
 class ManagerV2Model
 {
     Preferences saved, preview;
+    std::optional<std::string> baseline;
+    struct Snapshot
+    {
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        std::optional<std::string> bytes;
+        ~Snapshot()
+        {
+            if (handle != INVALID_HANDLE_VALUE)
+                CloseHandle(handle);
+        }
+        bool read(const std::filesystem::path &path)
+        {
+            handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, 0, nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+                return GetLastError() == ERROR_FILE_NOT_FOUND;
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(handle, &size) || size.QuadPart < 0 || size.QuadPart > kMaxIniBytes)
+                return false;
+            bytes.emplace(size_t(size.QuadPart), 0);
+            DWORD n = 0;
+            return ReadFile(handle, bytes->data(), DWORD(bytes->size()), &n, nullptr) && n == bytes->size();
+        }
+    };
+    bool unchanged(Snapshot &disk, const std::filesystem::path &path)
+    {
+        if (!disk.read(path))
+            return fail(0, L"settings.ini", L"Cannot verify settings file. Check size and access.", L"Settings");
+        if (disk.bytes)
+        {
+            ManagerV2Model check;
+            if (!check.parse(*disk.bytes))
+            {
+                error = check.error;
+                return false;
+            }
+        }
+        if (disk.bytes != baseline)
+            return fail(0, L"settings.ini", L"Settings changed outside Argos. Restart to reload.", L"Settings");
+        return true;
+    }
     std::optional<std::pair<size_t, Game>> removed;
     std::optional<ErrorStrip> error;
     static bool valid(const Preferences &p, const std::wstring &n)
@@ -163,8 +204,17 @@ class ManagerV2Model
             bool ok = count && WriteFile(file, bytes.data(), count, &written, nullptr) && written == DWORD(count) &&
                       FlushFileBuffers(file);
             CloseHandle(file);
-            if (ok && MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            Snapshot disk;
+            if (ok && !unchanged(disk, path))
             {
+                DeleteFileW(tmp.c_str());
+                return false;
+            }
+            DWORD flags = MOVEFILE_WRITE_THROUGH | (baseline ? MOVEFILE_REPLACE_EXISTING : 0);
+            if (ok && MoveFileExW(tmp.c_str(), path.c_str(), flags))
+            {
+                bytes.resize(count);
+                baseline = std::move(bytes);
                 saved = preview;
                 removed.reset();
                 return true;
@@ -175,10 +225,18 @@ class ManagerV2Model
     }
     bool load(const std::filesystem::path &path)
     {
-        std::ifstream f(path, std::ios::binary);
-        auto ini = ParseIni(f, 3);
+        Snapshot disk;
+        if (!disk.read(path) || !disk.bytes)
+            return fail(0, L"settings.ini", L"Cannot read settings file", L"Settings");
+        return parse(*disk.bytes);
+    }
+
+  private:
+    bool parse(const std::string &bytes)
+    {
+        auto ini = ParseIni(bytes, 3);
         auto bad = [&](int line) { return fail(line, L"settings.ini", L"Check the settings file", L"Settings"); };
-        if (!f.is_open() || !ini.Ok() || ini.sections.size() != 3)
+        if (bytes.find('\0') != bytes.npos || !ini.Ok() || ini.sections.size() != 3)
             return bad(ini.error ? ini.error->line : 0);
         auto a = ini.FindSection("Appearance"), l = ini.FindSection("Layout"), g = ini.FindSection("Gaming");
         if (!a || !l || !g || a->entries.size() != 3 || l->entries.size() != 1)
@@ -217,6 +275,7 @@ class ManagerV2Model
             }
             next.preview.games.back().enabled = v[0] == '1';
         }
+        next.baseline = bytes;
         next.saved = next.preview;
         *this = std::move(next);
         return true;

@@ -22,14 +22,34 @@ int main()
     assert(copy.load(path) && copy.live().processes() == L"two.exe" && copy.live().theme == 3);
     copy.toggle(0);
     assert(!copy.apply(path / L"missing") && copy.applied().processes() == L"two.exe");
+    assert(m.apply(path));
+    auto contents = [&]() {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    auto original = contents();
+    auto external = original;
+    external.replace(external.find("Theme=3"), 7, "Theme=2");
+    std::ofstream(path, std::ios::binary) << external;
+    assert(!m.apply(path) && !m.canApply() && m.strip()->target == L"Settings" && contents() == external);
+    m.revert();
+    assert(!m.apply(path) && contents() == external);
+    m.revert();
     std::ofstream(path)
         << "; custom settings\n[Appearance]\nTheme=1\n\nScale=103\nTint=98\n[Layout]\nProfile=1\n[Gaming]\n";
+    auto malformed = contents();
+    assert(!m.apply(path) && m.strip()->line == 5 && m.strip()->field == L"Appearance.Scale" &&
+           contents() == malformed);
     assert(!m.load(path) && m.strip()->line == 5 && m.strip()->field == L"Appearance.Scale" &&
            m.strip()->target == L"Scale" && !m.canApply());
     assert(m.live().theme == 3 && m.live().scale == 200);
     m.revert();
     assert(m.canApply() && !m.add(L"../test.exe"));
+    ManagerV2Model fresh;
+    assert(!fresh.apply(path) && contents() == malformed);
     std::filesystem::remove(path);
+    m.revert();
+    assert(!m.apply(path) && !std::filesystem::exists(path));
     EditMode edit;
     edit.toggle();
     assert(edit.guides(0, 100)[1] == 50);
