@@ -26,26 +26,39 @@ LayeredWindow::~LayeredWindow() {
     Destroy();
 }
 
-bool LayeredWindow::Create(const wchar_t* title, int screenX, int screenY, int widthPx, int heightPx) {
+// Always derive both the HWND and its drawing surface from the original
+// logical size. Windows already scales the suggested rect on DPI changes,
+// so only its desktop position is needed.
+bool LayeredWindow::ResizeCanvas(HWND hwnd, UINT dpi, int x, int y) {
+    if (!dpi) return false;
+    auto pixels = m_canvas.AtDpi(dpi);
+    if (!SetWindowPos(hwnd, nullptr, x, y, pixels.width, pixels.height,
+                      SWP_NOZORDER | SWP_NOACTIVATE)) return false;
+    m_screenX = x;
+    m_screenY = y;
+    m_widthPx = pixels.width;
+    m_heightPx = pixels.height;
+    m_dpi = dpi;
+    return m_context.Resize(m_widthPx, m_heightPx, dpi);
+}
+
+bool LayeredWindow::Create(const wchar_t* title, int screenX, int screenY, DipSize canvas) {
     RegisterClassOnce();
 
-    m_screenX = screenX;
-    m_screenY = screenY;
-    m_widthPx = widthPx;
-    m_heightPx = heightPx;
+    m_canvas = canvas;
+    // The hidden window supplies the actual creation DPI before first show.
 
     DWORD exStyle = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     DWORD style = WS_POPUP;
 
     m_hwnd = CreateWindowExW(exStyle, kWindowClassName, title, style,
-                              screenX, screenY, widthPx, heightPx,
+                              screenX, screenY, canvas.width, canvas.height,
                               nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!m_hwnd) {
         return false;
     }
 
-    m_dpi = GetDpiForWindow(m_hwnd);
-    if (!m_context.Resize(widthPx, heightPx, m_dpi)) {
+    if (!ResizeCanvas(m_hwnd, GetDpiForWindow(m_hwnd), screenX, screenY)) {
         return false;
     }
     // If SetClickThrough() was called before Create() (before m_hwnd
@@ -143,6 +156,7 @@ LRESULT CALLBACK LayeredWindow::WndProcStatic(HWND hwnd, UINT msg, WPARAM wParam
 LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_LBUTTONDOWN:
+        if (positionLocked) return 0;
         m_dragging = true;
         GetCursorPos(&m_dragStartCursor);
         m_dragStartWindow = POINT{ m_screenX, m_screenY };
@@ -152,8 +166,9 @@ LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         if (m_dragging && (wParam & MK_LBUTTON)) {
             POINT cursor;
             GetCursorPos(&cursor);
-            SetPosition(m_dragStartWindow.x + (cursor.x - m_dragStartCursor.x),
-                        m_dragStartWindow.y + (cursor.y - m_dragStartCursor.y));
+            auto p = DragPosition({ m_dragStartWindow.x + cursor.x - m_dragStartCursor.x,
+                                    m_dragStartWindow.y + cursor.y - m_dragStartCursor.y });
+            SetPosition(p.x, p.y);
         }
         return 0;
     case WM_LBUTTONUP:
@@ -176,16 +191,8 @@ LRESULT LayeredWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         }
         return 0;
     case WM_DPICHANGED: {
-        m_dpi = HIWORD(wParam);
         auto* suggested = reinterpret_cast<RECT*>(lParam);
-        SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
-                     suggested->right - suggested->left, suggested->bottom - suggested->top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-        m_screenX = suggested->left;
-        m_screenY = suggested->top;
-        m_widthPx = suggested->right - suggested->left;
-        m_heightPx = suggested->bottom - suggested->top;
-        bool resized = m_context.Resize(m_widthPx, m_heightPx, m_dpi);
+        bool resized = ResizeCanvas(hwnd, HIWORD(wParam), suggested->left, suggested->top);
         OnDpiChanged(m_dpi);
         // Render()'s own IsReady() guard would already stop a failed
         // resize from reaching OnPaint(), but skip the pointless call

@@ -96,13 +96,13 @@ void TestProfile(const fs::path& root) {
 void TestState(const fs::path& root) {
     auto path = root / "state.ini";
     assert(LoadState(path)->empty());
-    State state{ { L"Clock", { true, 2, -25, 83, true, false } },
+    State state{ { L"Clock", { true, 2, -25, 83, true, false, true } },
                  { L"\u6642]", {} } };
     assert(SaveState(path, state));
     auto loaded = LoadState(path);
     assert(loaded && loaded->size() == 2 && !loaded->at(L"\u6642]").enabled);
     auto w = loaded->at(L"Clock");
-    assert(w.enabled && w.monitor == 2 && w.x == -25 && w.y == 83 && w.clickThrough && !w.topmost);
+    assert(w.enabled && w.monitor == 2 && w.x == -25 && w.y == 83 && w.clickThrough && !w.topmost && w.locked);
 
     // Deny delete sharing: the write succeeds but replacement must fail.
     HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -127,6 +127,9 @@ void TestState(const fs::path& root) {
         reject(text.replace(text.find("X=5"), 3, bad));
     }
     assert(!ParseIni("[A]\n[B]", 1).Ok());
+    std::ofstream(path) << valid;
+    assert(!LoadState(path)->at(L"A").locked);
+    reject(valid + "Locked=2\n");
     reject(valid + valid);
     reject(valid + "Topmost=0\n");
     reject(valid + "[bad");

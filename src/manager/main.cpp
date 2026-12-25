@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 #include "engine/MonitorUtil.h"
+#include "engine/Snap.h"
 #include "manager/ManagerWindow.h"
 #include "manager/SkinRegistry.h"
 #include "manager/SkinWidgetWindow.h"
@@ -58,7 +59,7 @@ void CaptureWidgets() {
         }
         bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         g_profile.widgets[entry.name] = { true, index, static_cast<int>(p.x), static_cast<int>(p.y),
-                                widget.IsClickThrough(), topmost };
+                                widget.IsClickThrough(), topmost, widget.positionLocked };
     }
 }
 
@@ -75,36 +76,120 @@ void SetTopmost(HWND hwnd, bool topmost) {
 
 constexpr UINT kWidgetBase = 100;
 
+enum WidgetAction : UINT { Lock, PassThrough, Topmost, OpenIni, ReloadSkin, Hide, ActionCount };
+
+HMENU WidgetMenu(size_t index, const SkinWidgetWindow& widget) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return nullptr;
+    UINT_PTR base = kWidgetBase + ActionCount * index;
+    bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    AppendMenuW(menu, widget.positionLocked ? MF_CHECKED : MF_STRING, base + Lock, L"Lock Position");
+    AppendMenuW(menu, widget.IsClickThrough() ? MF_CHECKED : MF_STRING, base + PassThrough, L"Click-Through");
+    AppendMenuW(menu, topmost ? MF_CHECKED : MF_STRING, base + Topmost, L"Always on Top");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, base + OpenIni, L"Open skin.ini");
+    AppendMenuW(menu, MF_STRING, base + ReloadSkin, L"Reload Skin");
+    AppendMenuW(menu, MF_STRING, base + Hide, L"Hide Widget");
+    return menu;
+}
+
 void BuildWidgetMenu(HMENU menu) {
     for (size_t i = 0; i < g_entries.size(); ++i) {
         const auto& entry = g_entries[i];
         auto it = g_activeWidgets.find(entry.iniPath);
         if (it == g_activeWidgets.end()) continue;
-        HMENU options = CreatePopupMenu();
-        if (!options) continue;
-        auto& widget = *it->second;
-        bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        AppendMenuW(options, widget.IsClickThrough() ? MF_CHECKED : MF_STRING,
-                    kWidgetBase + 2 * i, L"Click through");
-        AppendMenuW(options, topmost ? MF_CHECKED : MF_STRING,
-                    kWidgetBase + 2 * i + 1, L"Always on top");
-        if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(options), entry.name.c_str()))
+        HMENU options = WidgetMenu(i, *it->second);
+        if (options && !AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(options), entry.name.c_str()))
             DestroyMenu(options);
     }
 }
 
+void ToggleSkin(size_t index);
+
 void WidgetCommand(UINT command) {
-    size_t index = (command - kWidgetBase) / 2;
+    if (command < kWidgetBase) return;
+    size_t index = (command - kWidgetBase) / ActionCount;
     if (index >= g_entries.size()) return;
-    auto it = g_activeWidgets.find(g_entries[index].iniPath);
+    auto& entry = g_entries[index];
+    auto it = g_activeWidgets.find(entry.iniPath);
     if (it == g_activeWidgets.end()) return;
     auto& widget = *it->second;
-    if (command % 2) {
-        SetTopmost(widget.Handle(), !(GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST));
-    } else {
+    switch ((command - kWidgetBase) % ActionCount) {
+    case Lock:
+        widget.positionLocked = !widget.positionLocked;
+        break;
+    case PassThrough:
         widget.SetClickThrough(!widget.IsClickThrough());
+        break;
+    case Topmost:
+        SetTopmost(widget.Handle(), !(GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST));
+        break;
+    case OpenIni:
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(widget.Handle(), L"open", entry.iniPath.c_str(),
+                                                    nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+            Log("Could not open skin file");
+        return;
+    case ReloadSkin: {
+        // Retain the existing window and settings on a failed edit.
+        auto loaded = LoadSkin(entry.iniPath, widget.Context());
+        entry.loadFailed = !loaded.skin;
+        entry.loadError = loaded.error;
+        if (loaded.skin) {
+            loaded.skin->UpdateMeasures();
+            widget.SetUpdateTimer(loaded.skin->widget.updateIntervalMs);
+            widget.SetSkin(std::move(loaded.skin));
+            widget.Render();
+        } else {
+            Log(loaded.error);
+        }
+        g_manager->SetEntries(g_entries);
+        return;
+    }
+    case Hide:
+        ToggleSkin(index);
+        return;
     }
     Save();
+}
+
+// Handle the queued mouse release outside the widget WndProc so Hide can
+// destroy the window without invalidating an executing member function.
+bool ShowWidgetMenu(HWND hwnd) {
+    for (size_t i = 0; i < g_entries.size(); ++i) {
+        auto it = g_activeWidgets.find(g_entries[i].iniPath);
+        if (it == g_activeWidgets.end() || it->second->Handle() != hwnd) continue;
+        HMENU menu = WidgetMenu(i, *it->second);
+        if (!menu) return false;
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        SetForegroundWindow(hwnd);
+        UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                      cursor.x, cursor.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+        WidgetCommand(command);
+        return true;
+    }
+    return false;
+}
+
+POINT SnapDrag(const SkinWidgetWindow& widget, POINT p) {
+    RECT current{};
+    if (!GetWindowRect(widget.Handle(), &current)) return p;
+    RECT proposed{ p.x, p.y, p.x + current.right - current.left, p.y + current.bottom - current.top };
+    MONITORINFO monitor{ sizeof(MONITORINFO) };
+    if (!GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &monitor)) return p;
+    auto bounds = [](RECT r) {
+        return Bounds{ int(r.left), int(r.top), int(r.right), int(r.bottom) };
+    };
+    std::vector<Bounds> siblings;
+    for (const auto& pair : g_activeWidgets) {
+        RECT rect{};
+        if (pair.second.get() != &widget && GetWindowRect(pair.second->Handle(), &rect))
+            siblings.push_back(bounds(rect));
+    }
+    auto result = SnapPosition(bounds(proposed), bounds(monitor.rcWork), siblings,
+                               widget.Dpi(), (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+    return { result.x, result.y };
 }
 
 // Loads entry.iniPath and, on success, creates and shows its widget
@@ -117,7 +202,7 @@ void SpawnWidget(SkinEntry& entry) {
     // bundled skin (and this canvas convention generally) targets the
     // same 260x140 DIP canvas argos_skin_demo.exe uses (design spec
     // section 7 / docs/2026-08-22-argos-plan-03-bundled-skins.md).
-    if (!widget->Create(entry.name.c_str(), 0, 0, 260, 140)) {
+    if (!widget->Create(entry.name.c_str(), 0, 0, kSkinCanvas)) {
         entry.loadFailed = true;
         entry.loadError = "failed to create widget window";
         entry.enabled = false;
@@ -150,8 +235,10 @@ void SpawnWidget(SkinEntry& entry) {
         POINT p = MonitorRelativeToVirtualDesktop(g_monitors, monitorIndex, x, y);
         if (MonitorIndexAtPoint(g_monitors, p) < 0) x = y = 0;
         clickThrough = state.clickThrough;
+        widget->positionLocked = state.locked;
         SetTopmost(widget->Handle(), state.topmost);
     }
+    widget->snap = [self = widget.get()](POINT p) { return SnapDrag(*self, p); };
     widget->onMoved = Save;
     widget->SetClickThrough(clickThrough);
     widget->SetSkin(std::move(loaded.skin));
@@ -273,6 +360,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (msg.message == WM_RBUTTONUP && ShowWidgetMenu(msg.hwnd)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

@@ -38,7 +38,7 @@ private:
 
 int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int nCmdShow) {
     static SkinWidget widget;
-    widget.Create(L"Argos Skin Demo", 40, 40, 260, 140);
+    widget.Create(L"Argos Skin Demo", 40, 40, kSkinCanvas);
 
     std::wstring path = (cmdLine && cmdLine[0] != L'\0') ? cmdLine : L"test_skins\\demo\\skin.ini";
     SkinLoadResult loaded = LoadSkin(path, widget.Context());

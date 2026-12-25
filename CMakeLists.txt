@@ -15,6 +15,7 @@ add_library(argos_engine STATIC
     src/engine/D2DContext.cpp
     src/engine/LayeredWindow.cpp
     src/engine/MonitorUtil.cpp
+    src/engine/Snap.cpp
     src/engine/D2DWindow.cpp
 )
 target_include_directories(argos_engine PUBLIC src)
@@ -68,7 +69,9 @@ if(MSVC)
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
 endif()
 
+enable_language(RC)
 add_executable(argos_manager WIN32
+    src/manager/Argos.rc
     src/manager/SkinRegistry.cpp
     src/manager/ManagerWindow.cpp
     src/persistence/State.cpp
@@ -97,7 +100,13 @@ add_executable(argos_seed_skins_test
 )
 target_include_directories(argos_seed_skins_test PRIVATE src)
 
-foreach(test IN ITEMS argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
+add_executable(argos_snap_test src/engine/Snap.cpp src/engine/SnapTest.cpp)
+target_include_directories(argos_snap_test PRIVATE src)
+
+add_executable(argos_canvas_test src/engine/CanvasTest.cpp src/skin/IniParser.cpp)
+target_include_directories(argos_canvas_test PRIVATE src)
+
+foreach(test IN ITEMS argos_canvas_test argos_snap_test argos_seed_skins_test argos_ini_parser_test argos_skin_registry_test argos_persistence_test)
   if(MSVC)
     target_compile_options(${test} PRIVATE /UNDEBUG)
   endif()

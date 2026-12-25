@@ -1,5 +1,7 @@
 #include "manager/ManagerWindow.h"
 
+#include "manager/Resource.h"
+
 using namespace argos;
 
 namespace {
@@ -89,7 +91,15 @@ void ManagerWindow::StartTray(AutoStart& startup, bool hidden) {
     m_icon.uID = 1;
     m_icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     m_icon.uCallbackMessage = kTrayMessage;
-    m_icon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    auto icon = [](int metric) {
+        int size = GetSystemMetrics(metric);
+        auto handle = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
+            MAKEINTRESOURCEW(IDI_ARGOS), IMAGE_ICON, size, size, LR_SHARED));
+        return handle ? handle : LoadIconW(nullptr, IDI_APPLICATION);
+    };
+    m_icon.hIcon = icon(SM_CXSMICON);
+    SendMessageW(Handle(), WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(m_icon.hIcon));
+    SendMessageW(Handle(), WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon(SM_CXICON)));
     wcscpy_s(m_icon.szTip, L"Argos");
     m_inTray = Shell_NotifyIconW(NIM_ADD, &m_icon) != FALSE;
     if (!hidden || !m_inTray) ShowWindow(Handle(), SW_SHOWNOACTIVATE);

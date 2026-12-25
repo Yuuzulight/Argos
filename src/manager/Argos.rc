@@ -1,0 +1,2 @@
+#include "Resource.h"
+IDI_ARGOS ICON "manager/Argos.ico"
