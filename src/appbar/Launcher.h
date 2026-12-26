@@ -78,6 +78,11 @@ inline BOOL CALLBACK candidate(HWND h, LPARAM data) {
     reinterpret_cast<Choices *>(data)->push_back({title,app,h,pid});
     return TRUE;
 }
+// Never truncate executable paths. Skip oversized entries instead.
+inline constexpr size_t maxApps = 4096;
+inline bool indexable(size_t count, size_t name, size_t path) {
+    return count < maxApps && name <= 256 && path <= 1024;
+}
 inline Choices applications(const std::atomic_bool &cancel) {
     namespace fs = std::filesystem;
     Choices apps;
@@ -87,6 +92,7 @@ inline Choices applications(const std::atomic_bool &cancel) {
         std::error_code ec;
         if (_wcsicmp(path.extension().c_str(),ext) || !entry.is_regular_file(ec)) return;
         auto name = path.stem().wstring(), key = name;
+        if (!indexable(apps.size(), name.size(), path.native().size())) return;
         std::transform(key.begin(),key.end(),key.begin(),towlower);
         if (found.insert(key).second) apps.push_back({name,path.wstring()});
     };
@@ -102,6 +108,7 @@ inline Choices applications(const std::atomic_bool &cancel) {
             if (it.depth() >= 10 || (GetFileAttributesW(it->path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
                 it.disable_recursion_pending();
             add(*it,L".lnk");
+            if (apps.size() == maxApps) return apps;
         }
     }
     wchar_t env[32768]{};
@@ -111,8 +118,10 @@ inline Choices applications(const std::atomic_bool &cancel) {
             if (cancel) return {};
             if (path.size()>1 && path.front()==L'"' && path.back()==L'"') path = path.substr(1,path.size()-2);
             if (!fs::path(path).is_absolute() || path.find(L"\\\\")==0) continue;
-            for (fs::directory_iterator it(path,options,ec); !cancel && !ec && it != fs::directory_iterator{}; it.increment(ec))
+            for (fs::directory_iterator it(path,options,ec); !cancel && !ec && it != fs::directory_iterator{}; it.increment(ec)) {
                 add(*it,L".exe");
+                if (apps.size() == maxApps) return apps;
+            }
         }
     }
     return apps;
@@ -152,6 +161,10 @@ struct Launcher {
     ~Launcher() { *cancel = true; }
     Choices apps, results;
     std::wstring query;
+    void release() {
+        Choices{}.swap(results);
+        std::wstring{}.swap(query);
+    }
     void search() {
         if (indexing.valid() && indexing.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try { apps = indexing.get(); } catch (...) {}

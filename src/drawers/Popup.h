@@ -1,5 +1,6 @@
 #pragma once
 #include "LiveData.h"
+#include "Transient.h"
 #include "engine/D2DContext.h"
 #include "theme/LiveTheme.h"
 #include <windowsx.h>
@@ -36,7 +37,18 @@ class Popup
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
         }
     }
-    D2DContext ctx;
+    Transient lifetime;
+    std::optional<D2DContext> ctx;
+    void hidden() {
+        KillTimer(hwnd, 1);
+        KillTimer(hwnd, 2);
+        motion.open = false;
+        motion.restore = {};
+        resetMedia();
+        data = LiveData{};
+        ctx.reset();
+        if (lifetime.hide()) PostMessageW(hwnd, Transient::idle, 0, 0);
+    }
     DrawerController motion;
     DrawerLayout layout{};
     Calendar calendar{{2000, 1, 1}};
@@ -84,8 +96,9 @@ class Popup
         theme = liveTheme.preview(currentPreset, access.contrast);
         w = layout.bounds.right - layout.bounds.left;
         h = layout.bounds.bottom - layout.bounds.top;
+        if (!ctx) ctx.emplace();
         if (w < 8 || h < 8 ||
-            !ctx.Resize(int((w + 2 * margin) * dpi), int((h + 2 * margin) * dpi), GetDpiForWindow(button)))
+            !ctx->Resize(int((w + 2 * margin) * dpi), int((h + 2 * margin) * dpi), GetDpiForWindow(button)))
             return false;
         return true;
     }
@@ -96,8 +109,11 @@ class Popup
             return DefWindowProcW(window, msg, key, lp);
         switch (msg)
         {
+        case Transient::idle:
+            Transient::trim();
+            return 0;
         case WM_SHOWWINDOW:
-            if (!key) self->resetMedia();
+            if (!key) self->hidden();
             break;
         case WM_SETTINGCHANGE:
         case WM_THEMECHANGED:
@@ -120,9 +136,10 @@ class Popup
             self->close(true);
             return 0;
         case WM_TIMER:
-            if (key == 2 && self->kind == Kind::Media && !self->external && self->motion.open)
+            if (!self->ctx || (key == 2 && (!self->motion.open || self->external))) return 0;
+            if (key == 2 && self->kind == Kind::Media)
                 self->localMedia.sample(self->data, NativeMediaReader);
-            if (key == 2 && self->kind == Kind::System && self->motion.open)
+            if (key == 2 && self->kind == Kind::System)
                 {
                     self->sampler.sample();
                     self->system = self->sampler.system;
@@ -198,7 +215,7 @@ class Popup
     }
     void draw()
     {
-        if (!ctx.IsReady())
+        if (!ctx || !ctx->IsReady())
             return;
         auto now = GetTickCount64();
         auto alpha = motion.opacity(now, reduced);
@@ -212,27 +229,27 @@ class Popup
             KillTimer(hwnd, 1);
         arrangeButtons();
         const auto frame = data;
-        ctx.BeginDraw();
-        auto target = ctx.DrawingTarget();
+        ctx->BeginDraw();
+        auto target = ctx->DrawingTarget();
         target->SetTransform(D2D1::Matrix3x2F::Translation(margin, margin));
         auto color = [&](unsigned rgb) { return D2D1::ColorF(rgb, alpha); };
         // Composite twenty nested silhouettes to soften the edge on a DC target.
         if (layout.shadowAlpha)
             for (int i = 20; i > 0; --i)
-                ctx.FillRoundedRect({-float(i), 6.f - i, w + i, h + 6 + i}, 16.f + i, D2D1::ColorF(0, .0111f * alpha));
-        ctx.FillRoundedRect({0, 0, w, h}, 16, color(theme.accent));
+                ctx->FillRoundedRect({-float(i), 6.f - i, w + i, h + 6 + i}, 16.f + i, D2D1::ColorF(0, .0111f * alpha));
+        ctx->FillRoundedRect({0, 0, w, h}, 16, color(theme.accent));
         float inset = 1 / dpi;
-        ctx.FillRoundedRect({inset, inset, w - inset, h - inset}, 16 - inset, color(theme.background));
+        ctx->FillRoundedRect({inset, inset, w - inset, h - inset}, 16 - inset, color(theme.background));
         target->PushAxisAlignedClip({2, 4, w - 2, h - 4}, D2D1_ANTIALIAS_MODE_ALIASED);
         target->SetTransform(D2D1::Matrix3x2F::Scale(factor(), scale) *
                              D2D1::Matrix3x2F::Translation(margin, margin - layout.scroll));
-        auto font = ctx.CreateTextFormat(L"Segoe UI", 15);
+        auto font = ctx->CreateTextFormat(L"Segoe UI", 15);
         if (font)
         {
             font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             auto label = [&](float x, float y, float width, float height, std::wstring text) {
-                ctx.DrawText({x, y, x + width, y + height}, text.c_str(), font.Get(), color(theme.text));
+                ctx->DrawText({x, y, x + width, y + height}, text.c_str(), font.Get(), color(theme.text));
             };
             if (kind == Kind::Calendar)
             {
@@ -254,25 +271,25 @@ class Popup
                         continue;
                     if (cell.outline)
                     {
-                        ctx.FillRoundedRect({x + 1, y + 1, x + 39, y + 39}, 12, color(theme.accent));
-                        ctx.FillRoundedRect({x + 3, y + 3, x + 37, y + 37}, 10, color(theme.background));
+                        ctx->FillRoundedRect({x + 1, y + 1, x + 39, y + 39}, 12, color(theme.accent));
+                        ctx->FillRoundedRect({x + 3, y + 3, x + 37, y + 37}, 10, color(theme.background));
                     }
                     if (cell.underline)
-                        ctx.FillRoundedRect({x + 10, y + 33, x + 30, y + 35}, 1, color(theme.accent));
+                        ctx->FillRoundedRect({x + 10, y + 33, x + 30, y + 35}, 1, color(theme.accent));
                     label(x, y, 40, 40, std::to_wstring(cell.day));
                 }
             }
             else if (kind == Kind::Media)
             {
-                ctx.FillRoundedRect({16, 16, 88, 88}, 12, color(theme.accent));
+                ctx->FillRoundedRect({16, 16, 88, 88}, 12, color(theme.accent));
                 label(100, 16, 244, 36, media.title.empty() ? L"No media information" : media.title);
                 label(100, 52, 244, 36, media.artist);
                 label(16, 94, 328, 28, frame.timeline());
-                ctx.FillBar({16, 132, 344, 138}, media.duration > 0 ? float(media.elapsed) / media.duration : 0,
+                ctx->FillBar({16, 132, 344, 138}, media.duration > 0 ? float(media.elapsed) / media.duration : 0,
                             color(theme.accent), color(0x626575));
                 for (int i = 0; i < 3; ++i)
                     if (GetFocus() == buttons[i])
-                        ctx.FillRoundedRect({102.f + 56 * i, 193, 146.f + 56 * i, 196}, 1, color(theme.accent));
+                        ctx->FillRoundedRect({102.f + 56 * i, 193, 146.f + 56 * i, 196}, 1, color(theme.accent));
                 label(102, 152, 44, 44, L"|<");
                 label(158, 152, 44, 44, L"> ||");
                 label(214, 152, 44, 44, L">|");
@@ -286,14 +303,14 @@ class Popup
                     label(16, y, 84, 28, {name.begin(), name.end()});
                     label(200, y, 168, 28, {value.begin(), value.end()});
                     if (system.percent[i])
-                        ctx.FillBar({16, y + 29, 368, y + 35}, *system.percent[i] / 100.f, color(theme.accent),
+                        ctx->FillBar({16, y + 29, 368, y + 35}, *system.percent[i] / 100.f, color(theme.accent),
                                     color(0x626575));
                 }
             }
         }
         target->PopAxisAlignedClip();
         target->SetTransform(D2D1::Matrix3x2F::Identity());
-        bool ok = ctx.EndDrawAndPresent(hwnd, int((layout.bounds.left - margin) * dpi),
+        bool ok = ctx->EndDrawAndPresent(hwnd, int((layout.bounds.left - margin) * dpi),
                               int((layout.bounds.top - margin + motion.offset(now, reduced, layout.above)) * dpi));
         presented.commit(frame, ok && font && alpha > 0 && motion.open && kind == Kind::Media);
     }
@@ -301,6 +318,7 @@ class Popup
   public:
     Media &media = data.media;
     void publish(const LiveData &next, int preset, bool gaming) {
+        if (!motion.open) return;
         throttled = gaming;
         external = true;
         data = next;
@@ -353,7 +371,7 @@ class Popup
             invoke(i);
         return true;
     }
-    void show(HWND button, Kind type, int preset, const RECT *anchor = nullptr, bool gaming = false)
+    void show(HWND button, Kind type, int preset, const RECT *anchor = nullptr, bool gaming = false, const LiveData *frame = nullptr)
     {
         if (motion.open)
             close(false);
@@ -382,7 +400,14 @@ class Popup
         layout = {};
         currentPreset = preset;
         throttled = gaming;
-        if (!refreshLayout()) return;
+        if (!refreshLayout()) {
+            ShowWindow(hwnd, SW_HIDE);
+            hidden();
+            return;
+        }
+        lifetime.show();
+        external = frame != nullptr;
+        if (frame) data = *frame;
         SYSTEMTIME now{};
         GetLocalTime(&now);
         calendar = Calendar({now.wYear, now.wMonth, now.wDay});

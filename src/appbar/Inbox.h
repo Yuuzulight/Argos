@@ -15,6 +15,28 @@ struct Alert {
 };
 enum class Access { Idle, Pending, Allowed, Denied, Unavailable };
 using Alerts = std::vector<Alert>;
+inline constexpr size_t maxAlerts = 128;
+inline void boundHistory(Alerts &items) {
+    auto n = (std::min)(items.size(), maxAlerts);
+    std::partial_sort(items.begin(), items.begin()+n, items.end(),
+                      [](auto &a, auto &b){ return a.stamp > b.stamp; });
+    items.resize(n);
+    for (auto &item : items) {
+        for (auto text : {&item.app, &item.title, &item.preview}) {
+            size_t limit = text == &item.preview ? 512 : 128;
+            if (text->capacity() <= limit) continue;
+            if (text->size() > limit && (*text)[limit-1] >= 0xd800 && (*text)[limit-1] <= 0xdbff)
+                --limit;
+            text->substr(0, limit).swap(*text);
+        }
+    }
+    if (items.capacity() > maxAlerts) {
+        Alerts compact;
+        compact.reserve(n);
+        for (auto &item : items) compact.push_back(std::move(item));
+        items.swap(compact);
+    }
+}
 struct NotificationProvider {
     virtual ~NotificationProvider() = default;
     virtual void fetch(bool request, std::function<void(Access,Alerts)> done) = 0;
@@ -73,7 +95,7 @@ public:
             if (revision != s->revision && status == Access::Allowed) return;
             s->access = status;
             if (status != Access::Allowed) items.clear();
-            std::sort(items.begin(), items.end(), [](auto &a, auto &b){ return a.stamp > b.stamp; });
+            boundHistory(items);
             s->items = std::move(items);
             decltype(s->seen) keep;
             for (auto &a : s->items)
@@ -84,11 +106,13 @@ public:
         catch (...) { finish(Access::Unavailable,{}); }
     }
     struct Snapshot { Access access; Alerts items; unsigned unread = 0; };
-    Snapshot read(bool mark = false) {
+    Snapshot read(bool mark = false, bool summary = false) {
         std::lock_guard lock(state->mutex);
         state->expire();
-        Snapshot result{state->access,state->items};
-        for (auto &a : result.items) {
+        Snapshot result{state->access};
+        if (!summary) result.items = state->items;
+        else if (!state->items.empty()) result.items.push_back(state->items.front());
+        for (auto &a : state->items) {
             if (mark) state->seen.emplace(a.id,a.stamp);
             if (!state->seen.count({a.id,a.stamp})) ++result.unread;
         }
