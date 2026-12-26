@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <string>
 #include <sstream>
-#include <thread>
+
 namespace argos {
 // A successful ShowWindowAsync only queues work. Keep the ownership
 // marker through a later enumeration that observes the visible tray.
@@ -17,18 +17,41 @@ void restoreUntilConfirmed(Pass pass, Pause pause) {
     for (DWORD delay = 25; !pass(); delay = delay < 1000 ? delay * 2 : 1000)
         pause(delay > 1000 ? 1000 : delay);
 }
+// The parent cannot rely on a thread surviving shutdown. Keep the helper
+// armed during this synchronous pass so it can still cover a parent crash.
+inline constexpr unsigned closeAttempts = 10;
+inline constexpr ULONGLONG closeBudgetMs = 1500;
+template<class Pass, class Now, class Pause>
+bool restoreBeforeExit(Pass pass, Now now, Pause pause) {
+    const auto deadline = now() + closeBudgetMs;
+    DWORD delay = 25;
+    for (unsigned attempt = 0; attempt < closeAttempts; ++attempt) {
+        if (now() >= deadline) break;
+        bool confirmed = pass(deadline);
+        auto current = now();
+        if (confirmed) return current <= deadline;
+        if (current >= deadline || attempt + 1 == closeAttempts) break;
+        auto remaining = deadline - current;
+        pause(remaining < delay ? DWORD(remaining) : delay);
+        if (delay < 200) delay *= 2;
+    }
+    return false;
+}
 // Only visible taskbars acquire our property. It dies with the HWND, so a
 // recycled handle cannot accidentally be restored after Explorer restarts.
 struct Taskbars {
     std::wstring token;
     bool hiding = false, pending = false;
+    ULONGLONG deadline = 0;
+    bool expired() const { return deadline && GetTickCount64() >= deadline; }
     static BOOL CALLBACK visit(HWND h, LPARAM param) {
         auto &self = *reinterpret_cast<Taskbars *>(param);
+        if (self.expired()) return FALSE;
         auto key = self.token.c_str();
         if (!self.hiding) {
             if (auto owned = GetPropW(h,key)) {
                 if (!restoreTray(owned == HANDLE(2), IsWindowVisible(h) != FALSE,
-                        [&]{ return ShowWindowAsync(h,SW_SHOWNOACTIVATE); },
+                        [&]{ return !self.expired() && ShowWindowAsync(h,SW_SHOWNOACTIVATE); },
                         [&]{ SetPropW(h,key,HANDLE(2)); },
                         [&]{ return RemovePropW(h,key) != nullptr; }))
                     self.pending = true;
@@ -45,7 +68,8 @@ struct Taskbars {
             ShowWindowAsync(h, SW_HIDE);
         return TRUE;
     }
-    bool apply(bool hide) {
+    bool apply(bool hide, ULONGLONG until = 0) {
+        deadline = until;
         hiding = hide;
         pending = false;
         return EnumWindows(visit, reinterpret_cast<LPARAM>(this)) && !pending;
@@ -69,8 +93,10 @@ inline int recover(std::wistringstream &args) {
 struct Watchdog {
     Taskbars bars;
     HANDLE process{}, stop{};
+    bool exhausted = false, attemptedHide = false;
     bool alive() const { return process && WaitForSingleObject(process,0) == WAIT_TIMEOUT; }
     bool arm() {
+        if (exhausted) return false; // Never overwrite an unresolved ownership token.
         wchar_t exe[32768]{};
         auto n = GetModuleFileNameW(nullptr,exe,32768);
         if (!n || n >= 32768) return false;
@@ -99,22 +125,25 @@ struct Watchdog {
         CloseHandle(ready);
         return ok;
     }
-    void hide() { bars.apply(true); }
+    void hide() {
+        attemptedHide = true;
+        bars.apply(true);
+    }
     void release() {
+        releaseWith([&](ULONGLONG until){ return bars.apply(false,until); }, GetTickCount64, Sleep);
+    }
+    template<class Pass, class Now, class Pause>
+    void releaseWith(Pass pass, Now now, Pause pause) {
+        if (attemptedHide) {
+            attemptedHide = false;
+            exhausted = !restoreBeforeExit(pass,now,pause);
+            if (exhausted)
+                OutputDebugStringW(L"Argos: taskbar restoration unconfirmed after bounded retries; replacement disabled.\n");
+        }
         if (process) {
+            // No process wait or thread creation on the close path. A surviving
+            // helper independently checks any outstanding markers on stop/exit.
             SetEvent(stop);
-            // A healthy helper continues retrying independently after timeout.
-            if (WaitForSingleObject(process,500) == WAIT_OBJECT_0) {
-                if (!bars.apply(false)) {
-                    // If the helper itself died, keep retrying from the surviving
-                    // process without tying the message pump to Explorer.
-                    auto retry = [owned=bars]() mutable {
-                        restoreUntilConfirmed([&]{ return owned.apply(false); }, Sleep);
-                    };
-                    try { std::thread(retry).detach(); }
-                    catch (const std::system_error &) { retry(); }
-                }
-            }
             CloseHandle(process);
             process = nullptr;
         }

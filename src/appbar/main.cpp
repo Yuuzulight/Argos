@@ -464,7 +464,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         self->shutdown();
         SetWindowLongPtrW(h, GWLP_USERDATA, 0);
         self->bar.reset();
-        PostQuitMessage(0);
+        PostQuitMessage(self->replacement.guard.exhausted ? 2 : 0);
         return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
@@ -527,5 +527,5 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     SetConsoleCtrlHandler(consoleHandler,FALSE);
     b.shutdown();
     BufferedPaintUnInit();
-    return 0;
+    return b.replacement.guard.exhausted ? 2 : 0;
 }

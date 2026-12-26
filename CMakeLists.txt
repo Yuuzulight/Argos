@@ -175,3 +175,4 @@ argos_logic_test(argos_tiling_test src/measures/TilingIpcTest.cpp)
 target_link_libraries(argos_tiling_test PRIVATE argos_skin)
 
 argos_logic_test(argos_shell_test src/appbar/ShellTest.cpp)
+argos_logic_test(argos_recovery_test src/appbar/RecoveryTest.cpp)
