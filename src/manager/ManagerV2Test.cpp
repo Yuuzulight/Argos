@@ -5,6 +5,8 @@ using namespace argos;
 int main()
 {
     ManagerV2Model m;
+    assert(!m.live().replaceTaskbar && m.live().modifiers == MOD_ALT && m.live().key == VK_SPACE);
+    m.replacement(true);
     auto path = std::filesystem::temp_directory_path() / (L"argos-" + std::to_wstring(GetCurrentProcessId()) + L".ini");
     assert(m.appearance(1, 120, 97, 2));
     assert(!m.appearance(1, 121, 97, 2) && m.strip()->line == 3 && m.live().scale == 120 && !m.apply(path));
@@ -19,7 +21,7 @@ int main()
     m.revert();
     assert(m.live().games.size() == 2);
     ManagerV2Model copy;
-    assert(copy.load(path) && copy.live().processes() == L"two.exe" && copy.live().theme == 3);
+    assert(copy.load(path) && copy.live().replaceTaskbar && copy.live().processes() == L"two.exe" && copy.live().theme == 3);
     copy.toggle(0);
     assert(!copy.apply(path / L"missing") && copy.applied().processes() == L"two.exe");
     assert(m.apply(path));
@@ -40,6 +42,13 @@ int main()
     configured.erase(configured.find("WorkspaceBackend="), 25);
     std::ofstream(path, std::ios::binary) << configured;
     assert(backendModel.load(path) && backendModel.applied().workspaceBackend == "Auto");
+    auto legacy = std::string("[Appearance]\nTheme=1\nScale=100\nTint=98\n[Layout]\nProfile=1\n");
+    std::ofstream(path) << legacy << "[Gaming]\n";
+    assert(backendModel.load(path) && !backendModel.live().replaceTaskbar);
+    std::ofstream(path) << legacy << "replace_taskbar=1\n[Gaming]\n";
+    assert(!backendModel.load(path));
+    std::ofstream(path) << legacy << "switcher_modifiers=6\nswitcher_key=75\n[Gaming]\n";
+    assert(backendModel.load(path) && backendModel.live().key == 75 && backendModel.live().modifiers == 6);
     auto external = original;
     external.replace(external.find("Theme=3"), 7, "Theme=2");
     std::ofstream(path, std::ios::binary) << external;

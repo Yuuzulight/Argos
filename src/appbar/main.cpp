@@ -12,6 +12,10 @@
 #include <wrl/client.h>
 #include <uxtheme.h>
 #include <array>
+#include <atomic>
+#include <roapi.h>
+#include "Recovery.h"
+#include "Overlay.h"
 
 namespace {
 using namespace argos;
@@ -22,6 +26,7 @@ struct Pill {
     Measure *measure;
     Text label;
     SessionControl transport;
+    int slot;
 };
 struct Clock : Measure {
     Text label;
@@ -35,7 +40,26 @@ struct Clock : Measure {
     Text ValueText() const override { return label; }
     double ValueFraction() const override { return 0; }
 };
+std::atomic<HWND> consoleWindow{};
+BOOL WINAPI consoleHandler(DWORD) {
+    if (auto h = consoleWindow.load()) {
+        DWORD_PTR ignored{};
+        SendMessageTimeoutW(h,WM_CLOSE,0,0,SMTO_ABORTIFHUNG,2000,&ignored);
+    }
+    return FALSE;
+}
 struct Bar {
+    Overlay overlay;
+    Replacement<> replacement;
+    int mods{}, key{};
+    void open(bool alerts) {
+        overlay.show(hwnd,alerts,prefs.theme,factory.Get(),font.Get(),scale);
+    }
+    void shutdown() {
+        consoleWindow = nullptr;
+        UnregisterHotKey(hwnd,1);
+        replacement.update(false);
+    }
     HWND hwnd{};
     Presentation view;
     PassiveStats passive;
@@ -49,7 +73,15 @@ struct Bar {
     ULONGLONG lastFrame = 0;
     void reload() {
         ManagerV2Model model;
-        if (model.load(settings)) prefs = model.applied();
+        prefs = model.load(settings) ? model.applied() : ManagerPreferences{};
+        if (mods != prefs.modifiers || key != prefs.key) {
+            UnregisterHotKey(hwnd,1);
+            mods = prefs.modifiers;
+            key = prefs.key;
+            if (!RegisterHotKey(hwnd,1,mods | MOD_NOREPEAT,key))
+                OutputDebugStringW(L"Argos hotkey unavailable. Use Search on the bar.");
+        }
+        overlay.inbox.refresh();
         colors = liveTheme.tokens(prefs.theme, finish.contrast);
     }
     std::unique_ptr<AppBar> bar;
@@ -137,13 +169,23 @@ struct Bar {
         int left = g.side, right = client.right - g.side;
         std::vector<Pill> next;
         HRGN mask = CreateRectRgn(0, 0, 0, 0);
-        for (size_t i = 0; i <= sources.size(); ++i) {
+        auto alerts = overlay.inbox.read();
+        for (int slot : {10,8,0,7,9,6,1,3,4,5,2}) {
+            if (slot == 10 && !prefs.replaceTaskbar) continue;
             // Keep the three drawer triggers ahead of optional status pills.
-            constexpr int order[] = {0, 7, 1, 6, 3, 4, 5, 2};
-            int slot = order[i];
-            auto *source = slot == 7 ? nullptr : sources[slot].get();
+            auto *source = slot >= 7 ? nullptr : sources[slot].get();
             auto cpu = pending.system.value(0);
             Text label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
+            if (slot == 8) label = L"Search";
+            if (slot == 10) label = L"Start";
+            if (slot == 9) {
+                label = L"Alerts  " + std::to_wstring(alerts.unread);
+                if (!alerts.items.empty() && right-left > 720*scale) {
+                    auto &a = alerts.items.front();
+                    label += L"  " + Ellipsize(a.app + L" / " + a.title + L"  " + a.preview,
+                        [this](const Text &s){ return metrics(s).width; });
+                }
+            }
             if (label == L"Unavailable")
                 continue;
             if (slot == 1 && desktop)
@@ -156,14 +198,14 @@ struct Bar {
                 width = int(scale * (view.mode == Indicators::Dots ? 17 + desktopCount * 14 : desktopCount * 24)) + 2*g.padding;
             if (width > right - left)
                 continue;
-            int x = (slot == 1 || slot == 2) ? left : right - width;
-            if ((slot == 1 || slot == 2))
+            int x = (slot == 1 || slot == 2 || slot == 8 || slot == 10) ? left : right - width;
+            if ((slot == 1 || slot == 2 || slot == 8 || slot == 10))
                 left += width + g.gap;
             else
                 right -= width + g.gap;
             RECT r{x, g.margin, x + width, g.margin + g.height};
             auto media = dynamic_cast<MediaMeasure *>(source);
-            next.push_back({r, source, label, media ? media->binding() : SessionControl{}});
+            next.push_back({r, source, label, media ? media->binding() : SessionControl{}, slot});
             HRGN shape =
                 CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, g.height, g.height);
             CombineRgn(mask, mask, shape, RGN_OR);
@@ -193,6 +235,7 @@ struct Bar {
         if (!SetWindowRgn(hwnd, mask, FALSE))
             DeleteObject(mask);
         InvalidateRect(hwnd, nullptr, FALSE);
+        if (!prefs.replaceTaskbar || !IsWindowVisible(hwnd)) replacement.update(false);
     }
     void stopFrames() {
         KillTimer(hwnd, 2);
@@ -302,6 +345,7 @@ struct Bar {
         if (buffer)
             ok = SUCCEEDED(EndBufferedPaint(buffer, ok)) && ok;
         // A timer may have sampled a new player before WM_PAINT runs.
+        bool sampled = dirty;
         if (ok && dirty) {
             painted = pills;
             visible = pending;
@@ -309,6 +353,9 @@ struct Bar {
             popup.publish(visible, prefs.theme, throttle.paused);
         }
         EndPaint(hwnd, &ps);
+        if (sampled || !ok)
+            replacement.update(ok && prefs.replaceTaskbar && IsWindowVisible(hwnd) &&
+                std::any_of(painted.begin(),painted.end(),[](auto &p){return p.slot == 10;}));
     }
     void action(UINT msg, WPARAM keys, LPARAM pos) {
         POINT pt{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
@@ -317,6 +364,18 @@ struct Bar {
         for (auto &p : painted)
             if (PtInRect(&p.bounds, pt)) {
                 int wheel = msg == WM_MOUSEWHEEL ? GET_WHEEL_DELTA_WPARAM(keys) : 0;
+                if (p.slot >= 8) {
+                    if (wheel) return;
+                    if (p.slot == 10) {
+                        INPUT keys[4]{};
+                        for (auto &k : keys) k.type = INPUT_KEYBOARD;
+                        keys[0].ki.wVk = keys[3].ki.wVk = VK_CONTROL;
+                        keys[1].ki.wVk = keys[2].ki.wVk = VK_ESCAPE;
+                        keys[2].ki.dwFlags = keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
+                        SendInput(4,keys,sizeof(INPUT));
+                    } else open(p.slot == 9);
+                    return;
+                }
                 if (auto audio = dynamic_cast<AudioVolumeMeasure *>(p.measure))
                     audio->control(wheel ? wheel > 0 ? Sound::Up : Sound::Down : Sound::ToggleMute);
                 if (!wheel && (!p.measure || p.measure == sources[0].get() || p.measure == sources[6].get())) {
@@ -343,6 +402,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     if (msg == self->restart) {
+        self->replacement.update(false);
         self->bar->explorerRestarted();
         PostMessageW(h, refresh, 0, 0);
         return 0;
@@ -387,7 +447,21 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT:
         self->paint();
         return 0;
+    case WM_SHOWWINDOW:
+        if (!wp) self->replacement.update(false);
+        break;
+    case WM_HOTKEY:
+        if (wp == 1) self->open(false);
+        return 0;
+    case WM_ENDSESSION:
+        if (!wp) return 0;
+        [[fallthrough]];
+    case WM_CLOSE:
+        self->shutdown();
+        DestroyWindow(h);
+        return 0;
     case WM_DESTROY:
+        self->shutdown();
         SetWindowLongPtrW(h, GWLP_USERDATA, 0);
         self->bar.reset();
         PostQuitMessage(0);
@@ -397,6 +471,13 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
+    std::wistringstream options(args);
+    std::wstring mode;
+    if (options >> mode && mode == L"--recover") return recover(options);
+    struct Apartment {
+        HRESULT hr = RoInitialize(RO_INIT_SINGLETHREADED);
+        ~Apartment() { if (SUCCEEDED(hr)) RoUninitialize(); }
+    } apartment;
     Bar b;
     Text flags = args;
     b.view.configure(flags);
@@ -432,6 +513,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     SetWindowLongPtrW(b.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&b));
     if (!b.arrange())
         return 1;
+    consoleWindow = b.hwnd;
+    SetConsoleCtrlHandler(consoleHandler,TRUE);
     BufferedPaintInit();
     ShowWindow(b.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(b.hwnd, 1, 1000, nullptr);
@@ -441,6 +524,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    SetConsoleCtrlHandler(consoleHandler,FALSE);
+    b.shutdown();
     BufferedPaintUnInit();
     return 0;
 }

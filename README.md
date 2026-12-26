@@ -105,6 +105,32 @@ Kanji. Use `--dots` or `--kanji` to choose at startup. The bar reads
 `%LOCALAPPDATA%\Argos\settings.ini` every second. Choose Chroma (Wallpaper)
 in Manager and Apply to follow wallpaper changes. Windows High Contrast takes priority.
 
+### Search, notifications and optional taskbar replacement
+
+Press **Alt+Space** or click **Search**. Type a window title, process name or
+application name. Use the arrow keys or wheel, Enter or click to activate,
+Backspace to edit and Esc to close. Argos indexes Start Menu links and local
+PATH executables once per launch. If another app owns the shortcut, use Search.
+In [Layout], switcher_modifiers defaults to 1 and switcher_key to 32. Use decimal
+Win32 modifier bits (Alt 1, Ctrl 2, Shift 4, Win 8) and a decimal virtual key.
+For example, Ctrl+Shift+K uses 6 and 75.
+
+**Alerts** requests Windows notification access on first click. The badge counts
+notifications unseen in this session. Opening the drawer marks the list read.
+Dismiss or Delete removes the selected toast from Windows. Previews may be
+visible on the bar. Windows can deny access or require package identity and
+the userNotificationListener capability. The portable build shows an unavailable
+state when it cannot use the listener.
+
+**Replace Windows taskbar** in Manager takes effect on Apply while the bar runs.
+The [Layout] setting replace_taskbar defaults to false. With true, Start invokes
+Ctrl+Esc. Argos keeps its top reservation and hides visible Explorer taskbars
+only after an independent copy of argos_bar.exe in --recover mode signals ready.
+If launch or acknowledgement fails, Windows taskbars stay in place. Toggle off
+and reapply to retry. Close the bar normally or disable replacement to restore.
+Do not end both processes together. The helper needs to survive to recover
+from a bar crash. Explorer auto-hide settings are left alone.
+
 In the existing `[Layout]` section, set `WorkspaceBackend` to `Auto` (default),
 `GlazeWM`, `Komorebi` or `WindowsVirtualDesktop`. Auto tries GlazeWM on
 `127.0.0.1:6123` first, then Komorebi on its default local socket and a
