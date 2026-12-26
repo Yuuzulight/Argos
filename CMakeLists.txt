@@ -90,7 +90,7 @@ if(MSVC)
       LINK_FLAGS "/MANIFEST:EMBED /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/app.manifest\" /INCREMENTAL:NO")
 endif()
 
-add_executable(argos_bar WIN32 src/appbar/main.cpp)
+add_executable(argos_bar WIN32 src/appbar/main.cpp src/appbar/Notifications.cpp)
 target_link_libraries(argos_bar PRIVATE argos_skin shell32 dwmapi uxtheme)
 if(MSVC)
   set_target_properties(argos_bar PROPERTIES
@@ -173,3 +173,6 @@ argos_logic_test(argos_wiring_test src/appbar/WiringTest.cpp src/skin/IniParser.
 target_link_libraries(argos_wiring_test PRIVATE argos_chroma)
 argos_logic_test(argos_tiling_test src/measures/TilingIpcTest.cpp)
 target_link_libraries(argos_tiling_test PRIVATE argos_skin)
+
+argos_logic_test(argos_shell_test src/appbar/ShellTest.cpp)
+argos_logic_test(argos_recovery_test src/appbar/RecoveryTest.cpp)

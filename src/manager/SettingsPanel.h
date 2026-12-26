@@ -31,7 +31,7 @@ struct SettingsPanel
         Calendar,
         Media,
         System,
-        ImportPack
+        ImportPack, ReplaceTaskbar
     };
     packs::Picker pickPack;
     std::filesystem::path skinsRoot;
@@ -105,6 +105,7 @@ struct SettingsPanel
         control(Back, L"Undo layout", 622, 380, 104);
         control(Reset, L"Restore default skin", 734, 380, 140);
         control(ImportPack, L"Import .argos...", 116, 10, 148);
+        control(ReplaceTaskbar, L"Replace Windows taskbar while Argos Bar runs", 326, 424, 540, L"BUTTON", BS_CHECKBOX);
         control(Go, L"Go to field", 326, 520, 126);
         control(Revert, L"Revert", 660, 520, 100);
         control(Apply, L"Apply", 770, 520, 104);
@@ -119,6 +120,7 @@ struct SettingsPanel
         int indices[] = {p.theme, (p.scale - 80) / 5, p.tint - 97, p.profile};
         for (int i = 0; i < 4; i++)
             SendMessageW(item(ThemeId + i), CB_SETCURSEL, indices[i], 0);
+        SendMessageW(item(ReplaceTaskbar), BM_SETCHECK, p.replaceTaskbar, 0);
         EnableWindow(item(Tint), p.theme != 3);
         EnableWindow(item(Apply), model.canApply());
         ShowWindow(item(Go), model.strip() ? SW_SHOW : SW_HIDE);
@@ -156,7 +158,8 @@ struct SettingsPanel
             popup.show(item(id), static_cast<drawers::Kind>(id - Calendar), model.live().theme);
             return;
         }
-        if (id >= ThemeId && id <= Profile && event == CBN_SELCHANGE)
+        if (id == ReplaceTaskbar && event == BN_CLICKED) model.replacement(!model.live().replaceTaskbar);
+        else if (id >= ThemeId && id <= Profile && event == CBN_SELCHANGE)
         {
             auto index = [&](int n) { return int(SendMessageW(item(n), CB_GETCURSEL, 0, 0)); };
             model.appearance(index(ThemeId), 80 + 5 * index(Scale), 97 + index(Tint), index(Profile));

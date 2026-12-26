@@ -30,6 +30,8 @@ struct ManagerPreferences
 {
     int theme = 0, scale = 100, tint = 100, profile = 0;
     std::vector<Game> games;
+    bool replaceTaskbar = false;
+    int modifiers = MOD_ALT, key = VK_SPACE;
     std::string workspaceBackend = "Auto";
     std::wstring processes() const
     {
@@ -116,6 +118,7 @@ class ManagerV2Model
     }
 
   public:
+    void replacement(bool enabled) { preview.replaceTaskbar = enabled; }
     void acceptDefaults()
     {
         saved = preview;
@@ -198,7 +201,9 @@ class ManagerV2Model
         std::wostringstream s;
         s << L"[Appearance]\nTheme=" << preview.theme << L"\nScale=" << preview.scale << L"\nTint=" << preview.tint
           << L"\n[Layout]\nProfile=" << preview.profile << L"\nWorkspaceBackend="
-          << preview.workspaceBackend.c_str() << L"\n[Gaming]\n";
+          << preview.workspaceBackend.c_str()
+          << L"\nreplace_taskbar=" << (preview.replaceTaskbar ? L"true" : L"false")
+          << L"\nswitcher_modifiers=" << preview.modifiers << L"\nswitcher_key=" << preview.key << L"\n[Gaming]\n";
         for (auto &g : preview.games)
             s << L"App=" << g.enabled << L"," << g.name << L"\n";
         auto data = s.str();
@@ -250,14 +255,34 @@ class ManagerV2Model
         if (bytes.find('\0') != bytes.npos || !ini.Ok() || ini.sections.size() != 3)
             return bad(ini.error ? ini.error->line : 0);
         auto a = ini.FindSection("Appearance"), l = ini.FindSection("Layout"), g = ini.FindSection("Gaming");
-        if (!a || !l || !g || a->entries.size() != 3 || (l->entries.size() != 1 && l->entries.size() != 2))
+        if (!a || !l || !g || a->entries.size() != 3 || l->entries.empty())
             return bad(0);
         auto number = [](const std::string *v) {
             return v && !v->empty() && v->size() < 5 && v->find_first_not_of("0123456789") == v->npos ? std::stoi(*v)
                                                                                                       : -1;
         };
         ManagerV2Model next;
-        if (l->entries.size() == 2)
+        size_t expected = 1;
+        if (auto value = l->Find("replace_taskbar")) {
+            ++expected;
+            if (*value != "true" && *value != "false") return bad(l->lines.back());
+            next.preview.replaceTaskbar = *value == "true";
+        }
+        if (auto value = l->Find("switcher_modifiers")) {
+            ++expected;
+            int n = number(value);
+            if (n < 1 || n > 15) return bad(l->lines.back());
+            next.preview.modifiers = n;
+        }
+        if (auto value = l->Find("switcher_key")) {
+            ++expected;
+            int n = number(value);
+            if (n < 1 || n > 254) return bad(l->lines.back());
+            next.preview.key = n;
+        }
+        if (l->Find("WorkspaceBackend")) ++expected;
+        if (l->entries.size() != expected) return bad(0);
+        if (l->Find("WorkspaceBackend"))
         {
             auto value = l->Find("WorkspaceBackend");
             if (!value || !tiling::backend(*value)) return bad(l->lines.back());
