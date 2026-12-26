@@ -13,8 +13,8 @@ struct Overlay {
     Launcher launcher;
     Inbox inbox{systemNotifications()};
     Inbox::Snapshot snapshot{};
-    Alerts paintedAlerts;
-    int paintedFirst = 0;
+    PaintedRows<Alert> paintedAlerts;
+    PaintedRows<Choice> paintedChoices;
     ID2D1Factory *factory{};
     IDWriteTextFormat *font{};
     Finish finish{};
@@ -53,6 +53,8 @@ struct Overlay {
         text = format;
         font = text.Get();
         preset = theme;
+        paintedAlerts = {};
+        paintedChoices = {};
         alerts = notifications;
         launcher.query.clear();
         dpi = scale;
@@ -82,29 +84,28 @@ struct Overlay {
         KillTimer(hwnd,2);
         ShowWindow(hwnd,SW_HIDE);
         snapshot = {};
-        paintedAlerts.clear();
+        paintedAlerts = {};
+        paintedChoices = {};
     }
-    void execute() {
-        if (selected >= count()) return;
+    void execute(int mouseRow = -1) {
         if (alerts) {
-            auto index = selected - first + paintedFirst;
-            if (index >= int(paintedAlerts.size()) || !inbox.dismiss(paintedAlerts[index]))
-                MessageBeep(MB_ICONWARNING);
+            auto alert = paintedAlerts.target(mouseRow);
+            if (!alert) return;
+            if (!inbox.dismiss(*alert)) MessageBeep(MB_ICONWARNING);
             refresh();
-        } else {
-            auto choice = launcher.results[selected];
+        } else if (auto choice = paintedChoices.target(mouseRow)) {
             close();
-            if (!choice.run()) MessageBeep(MB_ICONWARNING);
+            if (!choice->run()) MessageBeep(MB_ICONWARNING);
         }
     }
-    void draw(HDC dc, RECT r) {
+    bool draw(HDC dc, RECT r) {
         using Microsoft::WRL::ComPtr;
         ComPtr<ID2D1DCRenderTarget> rt;
         ComPtr<ID2D1SolidColorBrush> brush;
         auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
         if (FAILED(factory->CreateDCRenderTarget(&props,&rt)) || FAILED(rt->BindDC(dc,&r)) ||
-            FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0xffffff),&brush))) return;
+            FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0xffffff),&brush))) return false;
         auto theme = liveTheme.preview(preset,finish.contrast);
         rt->BeginDraw();
         rt->Clear(D2D1::ColorF(theme.background,finish.alpha));
@@ -142,10 +143,7 @@ struct Overlay {
                 label(a.detail,22,y+25,width-22,25,theme.accent);
             }
         }
-        if (SUCCEEDED(rt->EndDraw()) && alerts) {
-            paintedAlerts = snapshot.items;
-            paintedFirst = first;
-        }
+        return SUCCEEDED(rt->EndDraw());
     }
     static LRESULT CALLBACK procedure(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         auto p = reinterpret_cast<Overlay *>(GetWindowLongPtrW(h,GWLP_USERDATA));
@@ -169,9 +167,9 @@ struct Overlay {
             float x = GET_X_LPARAM(lp)/p->dpi, y = GET_Y_LPARAM(lp)/p->dpi;
             if (y<header) { if (x>p->width-60) p->close(); return 0; }
             int i = int((y-header)/row);
-            if (i<p->rows && p->first+i<p->count()) {
-                p->select(p->first+i);
-                if (!p->alerts || x>=p->width-82) p->execute();
+            if (i<p->rows) {
+                if (!p->alerts || x>=p->width-82) p->execute(i);
+                else p->select(p->first+i);
             }
             return 0;
         }
@@ -195,8 +193,12 @@ struct Overlay {
             GetClientRect(h,&r);
             HDC dc{};
             auto buffer = BeginBufferedPaint(dest,&r,BPBF_TOPDOWNDIB,nullptr,&dc);
-            p->draw(buffer ? dc : dest,r);
-            if (buffer) EndBufferedPaint(buffer,TRUE);
+            bool ok = p->draw(buffer ? dc : dest,r);
+            if (buffer) ok = SUCCEEDED(EndBufferedPaint(buffer,ok)) && ok;
+            if (ok && p->alerts)
+                p->paintedAlerts.publish(p->snapshot.items,p->first,p->rows,p->selected);
+            else if (ok)
+                p->paintedChoices.publish(p->launcher.results,p->first,p->rows,p->selected);
             EndPaint(h,&ps);
             return 0;
         }

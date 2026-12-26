@@ -2,32 +2,53 @@
 #include <windows.h>
 #include <string>
 #include <sstream>
+#include <thread>
 namespace argos {
+// A successful ShowWindowAsync only queues work. Keep the ownership
+// marker through a later enumeration that observes the visible tray.
+template<class Show, class Mark, class Clear>
+bool restoreTray(bool queued, bool visible, Show show, Mark mark, Clear clear) {
+    if (queued && visible) return clear();
+    if (show()) mark();
+    return false;
+}
+template<class Pass, class Pause>
+void restoreUntilConfirmed(Pass pass, Pause pause) {
+    for (DWORD delay = 25; !pass(); delay = delay < 1000 ? delay * 2 : 1000)
+        pause(delay > 1000 ? 1000 : delay);
+}
 // Only visible taskbars acquire our property. It dies with the HWND, so a
 // recycled handle cannot accidentally be restored after Explorer restarts.
 struct Taskbars {
     std::wstring token;
-    bool hiding = false;
+    bool hiding = false, pending = false;
     static BOOL CALLBACK visit(HWND h, LPARAM param) {
         auto &self = *reinterpret_cast<Taskbars *>(param);
+        auto key = self.token.c_str();
+        if (!self.hiding) {
+            if (auto owned = GetPropW(h,key)) {
+                if (!restoreTray(owned == HANDLE(2), IsWindowVisible(h) != FALSE,
+                        [&]{ return ShowWindowAsync(h,SW_SHOWNOACTIVATE); },
+                        [&]{ SetPropW(h,key,HANDLE(2)); },
+                        [&]{ return RemovePropW(h,key) != nullptr; }))
+                    self.pending = true;
+            }
+            return TRUE;
+        }
         wchar_t name[80]{};
         GetClassNameW(h, name, 80);
         if (wcscmp(name,L"Shell_TrayWnd") && wcscmp(name,L"Shell_SecondaryTrayWnd")) return TRUE;
         DWORD pid{}, shell{};
         GetWindowThreadProcessId(h, &pid);
         GetWindowThreadProcessId(GetShellWindow(), &shell);
-        if (self.hiding && (!pid || pid != shell)) return TRUE;
-        auto key = self.token.c_str();
-        if (self.hiding) {
-            if (IsWindowVisible(h) && SetPropW(h,key,HANDLE(1)))
-                ShowWindowAsync(h, SW_HIDE);
-        } else if (GetPropW(h,key) && ShowWindowAsync(h,SW_SHOWNOACTIVATE))
-            RemovePropW(h,key);
+        if (pid && pid == shell && IsWindowVisible(h) && SetPropW(h,key,HANDLE(1)))
+            ShowWindowAsync(h, SW_HIDE);
         return TRUE;
     }
-    void apply(bool hide) {
+    bool apply(bool hide) {
         hiding = hide;
-        EnumWindows(visit, reinterpret_cast<LPARAM>(this));
+        pending = false;
+        return EnumWindows(visit, reinterpret_cast<LPARAM>(this)) && !pending;
     }
 };
 inline int recover(std::wistringstream &args) {
@@ -42,7 +63,7 @@ inline int recover(std::wistringstream &args) {
     if (!parent || !stop || !ready || !SetEvent(ready)) return 1;
     HANDLE waits[]{parent,stop};
     WaitForMultipleObjects(2,waits,FALSE,INFINITE);
-    bars.apply(false);
+    restoreUntilConfirmed([&]{ return bars.apply(false); }, Sleep);
     return 0; // Standalone process exits here, closing all three handles.
 }
 struct Watchdog {
@@ -81,9 +102,19 @@ struct Watchdog {
     void hide() { bars.apply(true); }
     void release() {
         if (process) {
-            bars.apply(false);
             SetEvent(stop);
-            WaitForSingleObject(process,500);
+            // A healthy helper continues retrying independently after timeout.
+            if (WaitForSingleObject(process,500) == WAIT_OBJECT_0) {
+                if (!bars.apply(false)) {
+                    // If the helper itself died, keep retrying from the surviving
+                    // process without tying the message pump to Explorer.
+                    auto retry = [owned=bars]() mutable {
+                        restoreUntilConfirmed([&]{ return owned.apply(false); }, Sleep);
+                    };
+                    try { std::thread(retry).detach(); }
+                    catch (const std::system_error &) { retry(); }
+                }
+            }
             CloseHandle(process);
             process = nullptr;
         }

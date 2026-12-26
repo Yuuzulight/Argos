@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <future>
+#include <atomic>
+#include <thread>
+#include <functional>
+#include <optional>
 #include <sstream>
 #include <cwctype>
 #include <vector>
@@ -74,7 +78,7 @@ inline BOOL CALLBACK candidate(HWND h, LPARAM data) {
     reinterpret_cast<Choices *>(data)->push_back({title,app,h,pid});
     return TRUE;
 }
-inline Choices applications() {
+inline Choices applications(const std::atomic_bool &cancel) {
     namespace fs = std::filesystem;
     Choices apps;
     std::set<std::wstring> found;
@@ -89,11 +93,12 @@ inline Choices applications() {
     std::error_code ec;
     auto options = fs::directory_options::skip_permission_denied;
     for (auto folder : {FOLDERID_StartMenu,FOLDERID_CommonStartMenu}) {
+        if (cancel) return {};
         PWSTR root{};
         if (FAILED(SHGetKnownFolderPath(folder,0,nullptr,&root))) continue;
         fs::recursive_directory_iterator it(root,options,ec);
         CoTaskMemFree(root);
-        for (; !ec && it != fs::recursive_directory_iterator{}; it.increment(ec)) {
+        for (; !cancel && !ec && it != fs::recursive_directory_iterator{}; it.increment(ec)) {
             if (it.depth() >= 10 || (GetFileAttributesW(it->path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
                 it.disable_recursion_pending();
             add(*it,L".lnk");
@@ -103,20 +108,48 @@ inline Choices applications() {
     if (GetEnvironmentVariableW(L"PATH",env,32768) < 32768) {
         std::wistringstream paths(env);
         for (std::wstring path; std::getline(paths,path,L';');) {
+            if (cancel) return {};
             if (path.size()>1 && path.front()==L'"' && path.back()==L'"') path = path.substr(1,path.size()-2);
             if (!fs::path(path).is_absolute() || path.find(L"\\\\")==0) continue;
-            for (fs::directory_iterator it(path,options,ec); !ec && it != fs::directory_iterator{}; it.increment(ec))
+            for (fs::directory_iterator it(path,options,ec); !cancel && !ec && it != fs::directory_iterator{}; it.increment(ec))
                 add(*it,L".exe");
         }
     }
     return apps;
 }
-struct Launcher {
-    std::future<Choices> indexing;
-    Launcher() {
-        try { indexing = std::async(std::launch::async,applications); }
-        catch (const std::system_error &) {} // Window search still works.
+// Input always targets the last successfully presented frame.
+template<class Item> struct PaintedRows {
+    std::vector<Item> visible;
+    int highlighted = -1;
+    void publish(const std::vector<Item> &items, int first, int rows, int selected) {
+        visible.assign(items.begin()+first, items.begin()+std::min(int(items.size()),first+rows));
+        highlighted = selected-first;
     }
+    std::optional<Item> target(int mouseRow = -1) const {
+        int i = mouseRow < 0 ? highlighted : mouseRow;
+        if (i < 0 || i >= int(visible.size())) return {};
+        return visible[i];
+    }
+};
+struct Launcher {
+    std::shared_ptr<std::atomic_bool> cancel = std::make_shared<std::atomic_bool>(false);
+    std::future<Choices> indexing;
+    using Scan = std::function<Choices(const std::atomic_bool &)>;
+    explicit Launcher(Scan scan = applications) {
+        // A filesystem call on a redirected drive may never return. The worker
+        // owns its promise and cancellation flag and never touches the UI.
+        std::promise<Choices> result;
+        indexing = result.get_future();
+        try {
+            std::thread([stop=cancel,scan=std::move(scan),out=std::move(result)]() mutable {
+                try {
+                    auto items = scan(*stop);
+                    if (!*stop) out.set_value(std::move(items));
+                } catch (...) {} // Broken promise leaves window search available.
+            }).detach();
+        } catch (const std::system_error &) {}
+    }
+    ~Launcher() { *cancel = true; }
     Choices apps, results;
     std::wstring query;
     void search() {
