@@ -1,6 +1,7 @@
 #pragma once
 #include "theme/LiveTheme.h"
 #include "Inbox.h"
+#include "Transient.h"
 #include "Launcher.h"
 #include "backdrop/Backdrop.h"
 #include <windowsx.h>
@@ -10,6 +11,7 @@
 namespace argos {
 struct Overlay {
     HWND hwnd{};
+    Transient lifetime;
     Launcher launcher;
     Inbox inbox{systemNotifications()};
     Inbox::Snapshot snapshot{};
@@ -49,14 +51,13 @@ struct Overlay {
             if (!hwnd) return;
             SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
         }
+        release();
+        lifetime.show();
         factory = d2d;
         text = format;
         font = text.Get();
         preset = theme;
-        paintedAlerts = {};
-        paintedChoices = {};
         alerts = notifications;
-        launcher.query.clear();
         dpi = scale;
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTOPRIMARY),&info);
@@ -75,17 +76,33 @@ struct Overlay {
         SetForegroundWindow(hwnd);
         SetFocus(hwnd);
         if (alerts && snapshot.access != Access::Allowed) inbox.refresh(true);
+        if (!IsWindowVisible(hwnd)) return close();
         SetTimer(hwnd,1,500,nullptr);
+        KillTimer(hwnd,2);
         if (start) SetTimer(hwnd,2,16,nullptr);
     }
     Microsoft::WRL::ComPtr<IDWriteTextFormat> text;
-    void close() {
-        KillTimer(hwnd,1);
-        KillTimer(hwnd,2);
-        ShowWindow(hwnd,SW_HIDE);
+    void release() {
         snapshot = {};
         paintedAlerts = {};
         paintedChoices = {};
+        launcher.release();
+        text.Reset();
+        font = nullptr;
+        factory = nullptr;
+        first = selected = 0;
+    }
+    void hidden() {
+        bool idle = lifetime.hide();
+        KillTimer(hwnd,1);
+        KillTimer(hwnd,2);
+        release();
+        if (idle) PostMessageW(hwnd,Transient::idle,0,0);
+    }
+    void close() {
+        if (!hwnd) return;
+        ShowWindow(hwnd,SW_HIDE);
+        hidden();
     }
     void execute(int mouseRow = -1) {
         if (alerts) {
@@ -149,8 +166,10 @@ struct Overlay {
         auto p = reinterpret_cast<Overlay *>(GetWindowLongPtrW(h,GWLP_USERDATA));
         if (!p) return DefWindowProcW(h,msg,wp,lp);
         switch(msg) {
-        case WM_NCDESTROY: p->hwnd = nullptr; break;
+        case Transient::idle: Transient::trim(); return 0;
+        case WM_NCDESTROY: p->lifetime.hide(); p->hwnd = nullptr; break;
         case WM_ACTIVATE: if (LOWORD(wp)==WA_INACTIVE) p->close(); return 0;
+        case WM_SHOWWINDOW: if (!wp) p->hidden(); break;
         case WM_CLOSE: p->close(); return 0;
         case WM_TIMER:
             if (!IsWindowVisible(h)) return 0;
@@ -179,7 +198,7 @@ struct Overlay {
             if ((!p->alerts && wp==VK_RETURN) || (p->alerts && wp==VK_DELETE)) p->execute();
             return 0;
         case WM_CHAR:
-            if (!p->alerts) {
+            if (!p->alerts && IsWindowVisible(h)) {
                 auto &q = p->launcher.query;
                 if (wp==VK_BACK && !q.empty()) q.pop_back();
                 else if (wp>=32 && q.size()<128) q.push_back(wchar_t(wp));
@@ -189,6 +208,7 @@ struct Overlay {
         case WM_PAINT: {
             PAINTSTRUCT ps{};
             auto dest = BeginPaint(h,&ps);
+            if (!p->font || !IsWindowVisible(h)) { EndPaint(h,&ps); return 0; }
             RECT r{};
             GetClientRect(h,&r);
             HDC dc{};

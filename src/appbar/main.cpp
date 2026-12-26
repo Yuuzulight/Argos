@@ -169,7 +169,7 @@ struct Bar {
         int left = g.side, right = client.right - g.side;
         std::vector<Pill> next;
         HRGN mask = CreateRectRgn(0, 0, 0, 0);
-        auto alerts = overlay.inbox.read();
+        auto alerts = overlay.inbox.read(false,true);
         for (int slot : {10,8,0,7,9,6,1,3,4,5,2}) {
             if (slot == 10 && !prefs.replaceTaskbar) continue;
             // Keep the three drawer triggers ahead of optional status pills.
@@ -226,7 +226,7 @@ struct Bar {
         bool playing = track && track->state == Playback::Playing &&
             std::any_of(next.begin(), next.end(), [&](auto &p) { return p.measure == sources[6].get(); });
         view.update(desktopCount ? unsigned(desktop->active) : 0, playing, {!animate, throttle.paused});
-        if (view.animating()) {
+        if (view.animating() && IsWindowVisible(hwnd)) {
             if (!lastFrame) lastFrame = GetTickCount64();
             SetTimer(hwnd, 2, 32, nullptr);
         } else stopFrames();
@@ -383,7 +383,7 @@ struct Bar {
                     MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT *>(&anchor), 2);
                     auto kind = !p.measure ? drawers::Kind::System :
                         p.measure == sources[0].get() ? drawers::Kind::Calendar : drawers::Kind::Media;
-                    popup.show(hwnd, kind, prefs.theme, &anchor, throttle.paused);
+                    popup.show(hwnd, kind, prefs.theme, &anchor, throttle.paused, &visible);
                     break;
                 }
                 if (p.transport)
@@ -427,6 +427,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(h);
         return 0;
     case WM_TIMER:
+        if (!IsWindowVisible(h)) return 0;
         if (wp == 2) self->frame();
         else self->update();
         return 0;
@@ -448,7 +449,12 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         self->paint();
         return 0;
     case WM_SHOWWINDOW:
-        if (!wp) self->replacement.update(false);
+        if (wp) SetTimer(h, 1, 1000, nullptr);
+        else {
+            KillTimer(h, 1);
+            self->stopFrames();
+            self->replacement.update(false);
+        }
         break;
     case WM_HOTKEY:
         if (wp == 1) self->open(false);
@@ -517,7 +523,6 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     SetConsoleCtrlHandler(consoleHandler,TRUE);
     BufferedPaintInit();
     ShowWindow(b.hwnd, SW_SHOWNOACTIVATE);
-    SetTimer(b.hwnd, 1, 1000, nullptr);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (b.popup.translate(msg)) continue;

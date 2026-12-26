@@ -26,6 +26,7 @@ struct WindowsNotifications : NotificationProvider {
                             if (lines.Size()>1) a.preview = lines.GetAt(1).Text().c_str();
                         }
                         items.push_back(std::move(a));
+                        if (items.size() == 2 * maxAlerts) boundHistory(items);
                     } catch (...) {} // Expired or unsupported toast.
                 }
                 done(Access::Allowed,std::move(items));
