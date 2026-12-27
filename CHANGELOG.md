@@ -1,5 +1,20 @@
 # Argos changelog
 
+## v1.2.0
+
+- **Window and app switcher.** Press Alt+Space or click Search to find
+  open windows by title or process name and launch apps from Start Menu
+  shortcuts or local PATH entries.
+- **Alerts.** Click Alerts to request Windows notification access. The badge
+  counts unseen notifications for this session. Dismissing a toast removes
+  it from Windows. The drawer shows when access is unavailable.
+- **Optional taskbar replacement.** Enable Replace Windows taskbar in
+  Manager and click Apply. Argos waits for its recovery helper before
+  hiding Explorer taskbars. Leave the helper running so it can restore
+  them if the bar crashes.
+- **Memory use.** Hidden panels release drawing resources. Argos limits
+  the launcher index to 4,096 apps and retained alert history to 128 items.
+
 ## v1.0.0
 
 Argos v1.0.0 is licensed under [Mashiron License 1.0 (Mashiron-1.0)](LICENSE).
