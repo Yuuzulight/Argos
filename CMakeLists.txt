@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Argos VERSION 1.0.0 LANGUAGES CXX)
+project(Argos VERSION 1.2.0 LANGUAGES CXX)
 
 # Ship a self-contained executable in the portable archive.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
