@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "Presentation.h"
+#include "BarSampling.h"
 #include "measures/PassiveStats.h"
 #include "drawers/Popup.h"
 #include "gaming/Throttle.h"
@@ -22,6 +23,7 @@ namespace {
 using namespace argos;
 using Microsoft::WRL::ComPtr;
 constexpr UINT refresh = WM_APP + 124;
+constexpr UINT sampleAfterShow = WM_APP + 125;
 struct Pill {
     RECT bounds;
     Measure *measure;
@@ -163,7 +165,7 @@ struct Bar {
         auto now = GetTickCount64();
         pending.system.percent[1] = passive.read(0, now);
         pending.system.percent[4] = passive.read(1, now);
-        for (auto &source : sources) if (source) source->Update();
+        barSampling::updateOthers(sources);
         auto &desktop = static_cast<WorkspaceMeasure *>(sources[1].get())->sample();
         auto &track = static_cast<MediaMeasure *>(sources[6].get())->sample();
         pending.bind(track);
@@ -176,12 +178,23 @@ struct Bar {
         HRGN mask = CreateRectRgn(0, 0, 0, 0);
         auto alerts = overlay.inbox.read(false,true);
         bool hasAI = false, hasSound = false;
-        for (int slot : {10,8,0,9,12,11,3,7,6,1,4,5,2}) {
+        for (int slot : {10,8,0,9,12,11,barSampling::volumeSlot,7,6,1,4,5,2}) {
             if (slot == 10 && !prefs.replaceTaskbar) continue;
             // Keep the three drawer triggers ahead of optional status pills.
             auto *source = slot >= 7 ? nullptr : sources[slot].get();
             auto cpu = pending.system.value(0);
-            Text label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
+            Text label;
+            if (slot == barSampling::volumeSlot) {
+                auto *audio = dynamic_cast<AudioVolumeMeasure *>(source);
+                if (!audio) continue;
+                label = barSampling::volumeLabel(*audio, IsWindowVisible(hwnd) && !IsIconic(hwnd),
+                    right - left - 2 * g.padding, [this](const Text &text) {
+                        return int(std::ceil(metrics(text).width * scale));
+                    });
+                if (label.empty()) continue;
+            } else {
+                label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
+            }
             int ringCount = 1;
             if (slot == 11) {
                 ringCount = right-left >= 240*scale ? 3 : 1;
@@ -405,7 +418,7 @@ struct Bar {
                     return;
                 }
                 if (auto audio = dynamic_cast<AudioVolumeMeasure *>(p.measure)) {
-                    controls::volumeGesture(wheel, *audio);
+                    if (audio->sample()) controls::volumeGesture(wheel, *audio);
                     break;
                 }
                 if (!wheel && (!p.measure || p.measure == sources[0].get() || p.measure == sources[6].get())) {
@@ -527,9 +540,15 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT:
         self->paint();
         return 0;
+    case sampleAfterShow:
+        if (IsWindowVisible(h)) self->update();
+        return 0;
     case WM_SHOWWINDOW:
-        if (wp) SetTimer(h, 1, 1000, nullptr);
-        else {
+        if (wp) {
+            SetTimer(h, 1, 1000, nullptr);
+            // WM_SHOWWINDOW precedes the visible style change.
+            PostMessageW(h, sampleAfterShow, 0, 0);
+        } else {
             self->panel.close();
             KillTimer(h, 1);
             self->stopFrames();

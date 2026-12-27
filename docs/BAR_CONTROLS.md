@@ -31,7 +31,7 @@ Use lowercase ASCII identifiers of 1–64 characters, starting with a letter or 
 
 ## Audio behavior
 
-The existing volume pill keeps its wheel adjustment and click-to-mute gestures when space permits. The separate speaker button opens Quick settings. Quick settings reads the default multimedia render endpoint. Change in Windows opens `ms-settings:sound`. No validated system-default switching adapter was found in the base tree. Outputs are listed for reference. Reopen the drawer to check the actual default. Some apps keep a separate route. The bar never changes routing or opens a microphone. A group command targets the displayed session instances, and mute is independent of scalar volume. Closing drains accepted adjustments and reads back the result before the worker releases the endpoint. A partial failure stays visible until Retry or dismissal.
+The existing volume pill keeps its wheel adjustment and click-to-mute gestures when space permits. The bar samples volume only when the bar is visible and the remaining space fits the compact pill. A muted value can collapse to **Muted**. If the endpoint is unavailable, the visible pill shows **N/A** and ignores gestures until a successful sample. The separate speaker button opens Quick settings. Quick settings reads the default multimedia render endpoint. Change in Windows opens `ms-settings:sound`. No validated system-default switching adapter was found in the base tree. Outputs are listed for reference. Reopen the drawer to check the actual default. Some apps keep a separate route. The bar never changes routing or opens a microphone. A group command targets the displayed session instances, and mute is independent of scalar volume. Closing drains accepted adjustments and reads back the result before the worker releases the endpoint. A partial failure stays visible until Retry or dismissal.
 
 ## Acceptance audit
 
@@ -70,3 +70,7 @@ The Release suite ran serially with MSBuild node reuse disabled for the build in
 | P2 hidden triggers | `hiddenTest` injects each single-visible-button case and the neither-visible case for both traversal directions. |
 | P2 expanded state | `expansionTest` queries the attached UI Automation provider on hidden Done and grouped-session buttons, expands and collapses both, and checks that a detached provider rejects requests. |
 | P2 volume gestures | `hiddenTest` records the wheel-up, wheel-down and click actions against a fake control. Live hit testing remains unverified. |
+
+## Volume visibility regression against 0c1685eb
+
+`argos_desktop_test` uses the production bar sampling functions with an injected endpoint reader and synthetic text widths. Narrow startup plus ten narrow ticks produced zero reads. The first visible tick produced one read and showed 42%. A compact muted tick brought the total to two. Ten more narrow ticks and one hidden-bar tick kept it at two. Reappearance immediately showed the changed 17% value on read three. Hiding again kept it at three. The battery reader ran on all 26 updates. A separate visible endpoint-loss and recovery pair produced reads four and five. Wheel and mute commands used a mock control. Live device access, DirectWrite measurements and desktop transitions were outside this test.
