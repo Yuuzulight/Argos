@@ -102,7 +102,7 @@ struct Bar {
         std::make_unique<Clock>(),
         BarWorkspace([this] { return tiling::backend(prefs.workspaceBackend).value_or(tiling::Backend::Auto); }),
         DesktopMeasure("ActiveWindow"),
-        nullptr, DesktopMeasure("Battery"),   DesktopMeasure("Network"),
+        DesktopMeasure("AudioVolume"), DesktopMeasure("Battery"),   DesktopMeasure("Network"),
         DesktopMeasure("Media")};
     std::vector<Pill> pills, painted;
     bool arranging = false, dirty = false;
@@ -176,7 +176,7 @@ struct Bar {
         HRGN mask = CreateRectRgn(0, 0, 0, 0);
         auto alerts = overlay.inbox.read(false,true);
         bool hasAI = false, hasSound = false;
-        for (int slot : {10,8,0,9,12,11,7,6,1,4,5,2}) {
+        for (int slot : {10,8,0,9,12,11,3,7,6,1,4,5,2}) {
             if (slot == 10 && !prefs.replaceTaskbar) continue;
             // Keep the three drawer triggers ahead of optional status pills.
             auto *source = slot >= 7 ? nullptr : sources[slot].get();
@@ -404,6 +404,10 @@ struct Bar {
                     } else open(p.slot == 9);
                     return;
                 }
+                if (auto audio = dynamic_cast<AudioVolumeMeasure *>(p.measure)) {
+                    controls::volumeGesture(wheel, *audio);
+                    break;
+                }
                 if (!wheel && (!p.measure || p.measure == sources[0].get() || p.measure == sources[6].get())) {
                     RECT anchor = p.bounds;
                     MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT *>(&anchor), 2);
@@ -485,7 +489,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == 3 || wp == 4) {
             KillTimer(h, wp);
-            self->panel.scan(wp == 4);
+            self->panel.scan();
             return 0;
         }
         if (wp == 5) self->panel.schedule();
@@ -605,7 +609,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         // Search is already reachable via the configured global hotkey.
         if (msg.message == WM_KEYDOWN && msg.hwnd == b.overlay.hwnd && msg.wParam == VK_TAB) {
-            HWND target = GetKeyState(VK_SHIFT) < 0 ? b.panel.speaker : b.panel.ai;
+            HWND target = b.panel.visibleTrigger(GetKeyState(VK_SHIFT) < 0);
             if (IsWindowVisible(target)) {
                 b.overlay.close();
                 SetForegroundWindow(b.hwnd);

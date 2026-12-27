@@ -1,6 +1,6 @@
 # Bar controls and verification
 
-Open AI usage or Quick settings from the bar. From the configured Search hotkey, Tab moves to AI usage and Shift+Tab moves to Quick settings. Enter or Space opens the focused button. Inside a drawer, Tab and Shift+Tab move between actions and Escape dismisses it. Use arrows, Page Up/Down and Home/End on a slider.
+Open AI usage or Quick settings from the bar. From the configured Search hotkey, Tab moves to AI usage and Shift+Tab moves to Quick settings. Both directions skip hidden triggers. If neither trigger fits, Search keeps focus. Enter or Space opens the focused button. Inside a drawer, Tab and Shift+Tab move between actions and Escape dismisses it. Use arrows, Page Up/Down and Home/End on a slider.
 
 ## Local status feed
 
@@ -31,7 +31,7 @@ Use lowercase ASCII identifiers of 1–64 characters, starting with a letter or 
 
 ## Audio behavior
 
-Quick settings reads the default multimedia render endpoint. Change in Windows opens `ms-settings:sound`. No validated system-default switching adapter was found in the base tree. Outputs are listed for reference. Reopen the drawer to check the actual default. Some apps keep a separate route. The bar never changes routing or opens a microphone. A group command targets the displayed session instances, and mute is independent of scalar volume.
+The existing volume pill keeps its wheel adjustment and click-to-mute gestures when space permits. The separate speaker button opens Quick settings. Quick settings reads the default multimedia render endpoint. Change in Windows opens `ms-settings:sound`. No validated system-default switching adapter was found in the base tree. Outputs are listed for reference. Reopen the drawer to check the actual default. Some apps keep a separate route. The bar never changes routing or opens a microphone. A group command targets the displayed session instances, and mute is independent of scalar volume. Closing drains accepted adjustments and reads back the result before the worker releases the endpoint. A partial failure stays visible until Retry or dismissal.
 
 ## Acceptance audit
 
@@ -40,7 +40,7 @@ Base `1a8a4fdcfd736e316175eda1edcb5b0214e44971`. Windows x64, Visual Studio 18, 
 ```powershell
 (Get-Process -Id $PID).PriorityClass = 'BelowNormal'
 cmake -S . -B build
-cmake --build build --config Release -j 2
+cmake --build build --config Release -j 2 -- /nr:false
 ctest --test-dir build -C Release -j 1 --output-on-failure
 ```
 
@@ -55,5 +55,18 @@ All 21 tests passed. The following evidence comes from `argos_controls_test` and
 | Mixer model | Pass | Two mock endpoint IDs with identical names, mixed groups, distinct app identities, removed and new sessions, stale endpoint rejection, partial failure and unchanged mute. |
 | Hidden controls | Pass | Invisible native windows, slider position and page step, final drag command, replacement snapshot, stale generation rejection, repeated close and child HWND destruction. No endpoint opened. |
 | Live audio | Untested | Hardware unplug, role changes, external volume, service restart, callbacks and Settings return need an isolated interactive host. Direct switching is unavailable. |
-| Accessibility and presentation | Untested | Native control roles and keyboard handling implemented. Narrator announcements, expanded states, focus visuals, touch, DPI, long names, monitor edges, High Contrast and actual contrast over wallpaper need interactive review. Drawers use opaque neutral surfaces and native focus indicators. No screenshots or measured contrast. |
+| Accessibility and presentation | Untested | Native control roles and keyboard handling implemented. Narrator announcements, end-to-end UI Automation discovery, focus visuals, touch, DPI, long names, monitor edges, High Contrast and actual contrast over wallpaper need interactive review. Drawers use opaque neutral surfaces and native focus indicators. No screenshots or measured contrast. |
 | Leak benchmark | Untested | No benchmark clearance. No 100-cycle test, GDI/USER counts, callback-retention measurement or private-commit series. Hidden-window destruction alone does not establish leak freedom. |
+
+## Review regressions against 5b516297
+
+The Release suite ran serially with MSBuild node reuse disabled for the build invocation. These cases run in `argos_controls_test` without opening Argos or a real audio device.
+
+| Finding | Regression evidence |
+|---|---|
+| P1 final drag on close | `hiddenTest` blocks the running worker in its first mock query, then closes via Escape or shutdown immediately after end-track. A third case closes with the last update throttled. Each case observes one write, two queries, 73% final backend readback and unchanged mute. |
+| P2 partial errors | `errorTest` removes one member, publishes a clean snapshot before consumption and defers consumption during drag. `hiddenTest` checks that a later notification preserves the warning until Retry. |
+| P2 malformed sources | `fileTests` introduces two malformed files 200 ms apart and checks independent 250 ms deadlines across intervening scans. |
+| P2 hidden triggers | `hiddenTest` injects each single-visible-button case and the neither-visible case for both traversal directions. |
+| P2 expanded state | `expansionTest` queries the attached UI Automation provider on hidden Done and grouped-session buttons, expands and collapses both, and checks that a detached provider rejects requests. |
+| P2 volume gestures | `hiddenTest` records the wheel-up, wheel-down and click actions against a fake control. Live hit testing remains unverified. |

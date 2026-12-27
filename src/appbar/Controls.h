@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include "StatusStore.h"
 #include "Mixer.h"
+#include "Expansion.h"
+#include "measures/Desktop.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <d2d1.h>
@@ -10,6 +12,9 @@
 namespace controls {
 using namespace usage;
 using Microsoft::WRL::ComPtr;
+template <class Control> void volumeGesture(int delta, Control &audio) {
+    audio.control(delta > 0 ? argos::Sound::Up : delta < 0 ? argos::Sound::Down : argos::Sound::ToggleMute);
+}
 constexpr int usageId = 4301, soundId = 4302;
 constexpr UINT render = WM_APP + 352;
 inline void ring(ID2D1RenderTarget *t, ID2D1SolidColorBrush *b, float x, float y, double fraction,
@@ -49,6 +54,7 @@ struct Panel {
     float scale = 1;
     bool audio = false, done = false, closing = false, deferred = false;
     ULONGLONG lastWrite{};
+    mixer::Command throttled;
     std::set<S> expanded;
     struct Row {
         HWND handle;
@@ -109,8 +115,8 @@ struct Panel {
             info.lpszText = const_cast<wchar_t *>(b == ai ? L"AI usage" : L"Quick settings");
             SendMessageW(tip, TTM_ADDTOOLW, 0, LPARAM(&info));
         }
-        if (feed.retry)
-            SetTimer(bar, 4, 250, nullptr);
+        if (auto delay = feed.retryDelay())
+            SetTimer(bar, 4, delay, nullptr);
         schedule();
     }
     void place(HWND b, RECT r, int count = 1) {
@@ -199,12 +205,12 @@ struct Panel {
         if (std::isfinite(next))
             SetTimer(bar, 5, UINT(std::clamp(ceil((next - t) * 1000), 10., 86400000.)), nullptr);
     }
-    void scan(bool second = false) {
-        feed.scan(second);
+    void scan() {
+        feed.scan();
         schedule();
         KillTimer(bar, 4);
-        if (feed.retry)
-            SetTimer(bar, 4, 250, nullptr);
+        if (auto delay = feed.retryDelay())
+            SetTimer(bar, 4, delay, nullptr);
         if (window && !audio)
             PostMessageW(window, render, generation, 0);
         if (IsWindowVisible(ai))
@@ -219,6 +225,9 @@ struct Panel {
         window = nullptr;
         if (IsChild(old, GetCapture()))
             ReleaseCapture();
+        if (worker && !throttled.members.empty())
+            worker->send(std::move(throttled));
+        throttled = {};
         ShowWindow(old, SW_HIDE);
         worker.reset();
         DestroyWindow(old);
@@ -238,9 +247,9 @@ struct Panel {
         offset = 0;
         done = deferred = keyboardClose = false;
         closing = false;
-        if (restore && IsWindowVisible(trigger)) {
+        if (auto target = restore ? visibleTrigger(trigger == speaker) : nullptr) {
             SetForegroundWindow(bar);
-            SetFocus(trigger);
+            SetFocus(target);
         }
     }
     void style() {
@@ -396,8 +405,8 @@ struct Panel {
         add(L"Plan limits");
         for (auto &[id, s] : feed.sources) {
             add((s.label.empty() ? id : s.label) +
-                (s.tooLarge ? L" · Unavailable (file or row limit exceeded)"
-                 : s.invalid    ? L" · Unavailable"
+                (s.tooLarge   ? L" · Unavailable (file or row limit exceeded)"
+                 : s.invalid  ? L" · Unavailable"
                  : !s.live(t) ? L" · Stale"
                               : L"") +
                 (s.label.empty() ? L""s : L"\nUpdated " + local(s.updated)));
@@ -413,6 +422,8 @@ struct Panel {
         total += px(16);
         add(L"Done (" + std::to_wstring(feed.unread(t, false)) + L" unread) · " + (done ? L"Hide" : L"Show"),
             L"done", [this] { done = !done; });
+        if (!rows.empty() && rows.back().key == L"done")
+            Expansion::attach(rows.back().handle, done);
         if (done)
             alerts(false);
         add(L"Refresh", L"refresh", [this] { scan(); });
@@ -439,9 +450,15 @@ struct Panel {
                                       SW_SHOWNORMAL)) <= 32)
                 sound.error = L"Could not open Windows sound settings";
         });
-        if (!sound.error.empty()) {
+        if (sound.partial)
+            add(L"Some controls changed or failed. Check current values.");
+        if (!sound.error.empty())
             add(sound.error);
-            add(L"Retry", L"retry", [this] { worker->send({}); });
+        if (sound.partial || !sound.error.empty()) {
+            add(L"Retry", L"retry", [this] {
+                sound.partial = false;
+                worker->send({});
+            });
         }
         if (sound.endpoint.empty())
             return;
@@ -461,6 +478,8 @@ struct Panel {
                             else
                                 expanded.insert(id);
                         });
+                    if (!rows.empty() && rows.back().key == id + L"/expand")
+                        Expansion::attach(rows.back().handle, open);
                     if (open) {
                         int i = 0;
                         for (auto &c : sound.channels)
@@ -507,33 +526,46 @@ struct Panel {
         }
     }
     void receive() {
-        auto next = worker->read();
-        if (GetCapture() && IsChild(body, GetCapture())) {
+        bool dragging = GetCapture() && IsChild(body, GetCapture());
+        auto next = worker->read(dragging, sound.endpoint);
+        if (dragging) {
             if (next.endpoint == sound.endpoint) {
                 deferred = true;
                 return;
             }
+            throttled = {};
             ReleaseCapture();
         }
+        // A second notification can run before WM_PAINT. Keep the warning
+        // visible through clean refreshes until explicit retry or dismissal.
+        next.partial |= sound.partial;
         deferred = false;
         sound = std::move(next);
         rebuild();
     }
-    void adjust(HWND h, int code) {
+    void adjust(HWND h, int code, ULONGLONG tick = GetTickCount64()) {
         if (!worker)
             return;
         for (auto &r : rows)
             if (r.handle == h && !r.command.members.empty()) {
-                auto tick = GetTickCount64();
-                if (code == TB_THUMBTRACK && tick - lastWrite < 34)
-                    return;
-                lastWrite = tick;
                 r.command.percent = int(SendMessageW(h, TBM_GETPOS, 0, 0));
+                if (code == TB_THUMBTRACK && tick - lastWrite < 34) {
+                    throttled = r.command;
+                    return;
+                }
+                throttled = {};
+                lastWrite = tick;
                 worker->send(r.command);
                 if ((code == TB_ENDTRACK || code == TB_THUMBPOSITION) && deferred)
                     PostMessageW(window, mixer::updated, generation, 0);
                 break;
             }
+    }
+    HWND visibleTrigger(bool preferSound, decltype(&IsWindowVisible) visible = IsWindowVisible) const {
+        for (auto h : {preferSound ? speaker : ai, preferSound ? ai : speaker})
+            if (h && visible(h) && IsWindowEnabled(h))
+                return h;
+        return nullptr;
     }
     bool key(MSG &m) {
         if (m.message == WM_LBUTTONDOWN)
@@ -542,12 +574,15 @@ struct Panel {
             return false;
         keyboardClose = true;
         if (!window && (m.hwnd == ai || m.hwnd == speaker)) {
+            if (!IsWindowVisible(m.hwnd) && (m.wParam == VK_RETURN || m.wParam == VK_SPACE))
+                return true;
             if (m.wParam == VK_RETURN) {
                 SendMessageW(m.hwnd, BM_CLICK, 0, 0);
                 return true;
             }
             if (m.wParam == VK_TAB) {
-                SetFocus(m.hwnd == ai ? speaker : ai);
+                if (auto target = visibleTrigger(m.hwnd == ai))
+                    SetFocus(target);
                 return true;
             }
         }

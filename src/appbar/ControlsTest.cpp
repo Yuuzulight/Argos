@@ -100,10 +100,21 @@ void fileTests() {
     assert(store.sources.at(L"codex").updated == date);
     store.seen.insert(L"codex/review-17");
     store.save();
-    write("{");
-    assert(store.retry);
-    store.scan(true);
-    assert(store.sources.at(L"codex").invalid);
+    std::ofstream(path) << "{";
+    store.scan(1000);
+    assert(store.retryDelay(1000) == 250);
+    auto other = store.folder / L"other.json";
+    std::ofstream(other) << "{";
+    store.scan(1200);
+    assert(store.retryDelay(1200) == 50);
+    store.scan(1250);
+    assert(store.sources.at(L"codex").invalid && !store.sources.at(L"other").invalid);
+    assert(store.retryDelay(1250) == 200);
+    store.scan(1449);
+    assert(!store.sources.at(L"other").invalid);
+    store.scan(1450);
+    assert(store.sources.at(L"other").invalid && !store.retryDelay(1450));
+    fs::remove(other);
     write(old);
     assert(!store.sources.at(L"codex").invalid);
     fs::remove(path);
@@ -153,6 +164,86 @@ void mixerTests() {
     cmd.percent = 101;
     assert(!mixer::apply(cmd, s.endpoint, mock) && calls == 4);
 }
+struct MockBackend {
+    mixer::Worker &worker;
+    mixer::Snapshot device;
+    HANDLE queried = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    int writes = 0, reads = 0;
+    float readback = -1;
+    bool blockFirst = false;
+    ~MockBackend() { CloseHandle(queried); }
+    void retry() {}
+    bool write(const mixer::Command &cmd) {
+        return mixer::apply(cmd, device.endpoint, [&](const S &id, int percent, bool) {
+            if (id != L"1")
+                return false;
+            ++writes;
+            device.channels.back().scalar = percent / 100.f;
+            return true;
+        });
+    }
+    mixer::Snapshot query() {
+        ++reads;
+        readback = device.channels.back().scalar;
+        SetEvent(queried);
+        if (blockFirst && reads == 1) {
+            auto deadline = GetTickCount64() + 3000;
+            while (!worker.stopping && GetTickCount64() < deadline)
+                Sleep(1);
+            assert(worker.stopping);
+        }
+        return device;
+    }
+    void start() {
+        worker.thread = std::thread([this] { worker.run(nullptr, 1, *this, nullptr); });
+        wait();
+    }
+    void wait() { assert(WaitForSingleObject(queried, 3000) == WAIT_OBJECT_0); }
+};
+void errorTest() {
+    mixer::Worker worker;
+    MockBackend backend{worker, {L"mock", L"Device", {}, {}, {{L"1", L"app", L"App", .2f, true}}}};
+    backend.start();
+    worker.send({L"mock", {L"1", L"gone"}, 65, false});
+    backend.wait();
+    // A clean callback snapshot must not overwrite the failed batch.
+    SetEvent(worker.wake);
+    backend.wait();
+    worker.stop();
+    assert(backend.reads == 3 && backend.writes == 1 && backend.readback == .65f);
+    assert(!worker.read(true, L"mock").partial);
+    auto result = worker.read();
+    assert(result.partial && result.channels.back().mute);
+    assert(!worker.read().partial);
+}
+void expansionTest(controls::Panel &p, const S &key) {
+    auto find = [&]() -> Microsoft::WRL::ComPtr<controls::Expansion> {
+        for (auto &row : p.rows)
+            if (row.key == key)
+                return controls::Expansion::attached(row.handle);
+        return {};
+    };
+    auto provider = find();
+    assert(provider);
+    Microsoft::WRL::ComPtr<IUnknown> pattern;
+    assert(provider->GetPatternProvider(UIA_ExpandCollapsePatternId, &pattern) == S_OK && pattern);
+    ExpandCollapseState state{};
+    assert(provider->get_ExpandCollapseState(&state) == S_OK && state == ExpandCollapseState_Collapsed);
+    assert(provider->Expand() == S_OK);
+    MSG message{};
+    while (PeekMessageW(&message, p.window, WM_APP, WM_APP + 400, PM_REMOVE))
+        DispatchMessageW(&message);
+    assert(provider->Expand() == UIA_E_ELEMENTNOTAVAILABLE);
+    auto expanded = find();
+    assert(expanded && expanded->get_ExpandCollapseState(&state) == S_OK &&
+           state == ExpandCollapseState_Expanded);
+    assert(expanded->Collapse() == S_OK);
+    while (PeekMessageW(&message, p.window, WM_APP, WM_APP + 400, PM_REMOVE))
+        DispatchMessageW(&message);
+    assert(find()->get_ExpandCollapseState(&state) == S_OK && state == ExpandCollapseState_Collapsed);
+}
+static HWND visibleButton;
+static BOOL WINAPI mockVisible(HWND h) { return visibleButton == h; }
 // Exercise the transient native controls without showing a window, registering
 // an appbar, initializing an audio endpoint or touching the user's status store.
 void hiddenTest() {
@@ -161,7 +252,20 @@ void hiddenTest() {
     assert(host);
     controls::Panel p;
     p.init(host, {});
+    for (auto h : {p.ai, p.speaker, HWND{}}) {
+        visibleButton = h;
+        assert(p.visibleTrigger(true, mockVisible) == h && p.visibleTrigger(false, mockVisible) == h);
+    }
+    struct GestureRecorder {
+        std::vector<argos::Sound> calls;
+        void control(argos::Sound action) { calls.push_back(action); }
+    } recorder;
+    for (int delta : {120, -120, 0})
+        controls::volumeGesture(delta, recorder);
+    assert((recorder.calls ==
+            std::vector<argos::Sound>{argos::Sound::Up, argos::Sound::Down, argos::Sound::ToggleMute}));
     p.prepare(false);
+    expansionTest(p, L"done");
     assert(p.window && !IsWindowVisible(p.window) && !p.rows.empty());
     auto original = p.window;
     auto child = p.rows.back().handle;
@@ -190,15 +294,56 @@ void hiddenTest() {
     assert(p.worker->requests.front().members == std::vector<S>{L"1"});
     p.worker->latest.endpoint = L"replacement";
     p.worker->latest.error = L"No active apps";
+    p.worker->partialFailure = true;
     p.receive();
     assert(p.sound.endpoint == L"replacement" && p.worker->requests.size() == 1);
+    p.worker->latest.error.clear();
+    p.receive();
+    assert(p.sound.partial);
+    auto retry = std::find_if(p.rows.begin(), p.rows.end(), [](auto &r) { return r.key == L"retry"; });
+    assert(retry != p.rows.end());
+    retry->click();
+    assert(!p.sound.partial);
     p.close();
     assert(!IsWindow(slider) && !p.worker);
+    for (int scenario : {0, 1, 2}) {
+        p.prepare(true);
+        p.sound.endpoint = L"mock";
+        p.sound.channels = {{L"", L"", L"Master", .5f, true}, {L"1", L"app", L"App", .2f, true}};
+        p.rebuild();
+        auto track = p.rows.back().handle;
+        p.worker = std::make_unique<mixer::Worker>();
+        MockBackend backend{*p.worker, p.sound};
+        backend.blockFirst = true;
+        backend.start();
+        SendMessageW(track, TBM_SETPOS, TRUE, 31);
+        SendMessageW(p.body, WM_HSCROLL, TB_THUMBTRACK, LPARAM(track));
+        SendMessageW(track, TBM_SETPOS, TRUE, 73);
+        if (scenario == 2) {
+            p.adjust(track, TB_THUMBTRACK, p.lastWrite + 1);
+            assert(p.throttled.percent == 73);
+        } else
+            SendMessageW(p.body, WM_HSCROLL, TB_ENDTRACK, LPARAM(track));
+        if (scenario == 0) {
+            MSG key{track, WM_KEYDOWN, VK_ESCAPE};
+            assert(p.key(key));
+        } else
+            p.close();
+        assert(!p.worker && backend.writes == 1 && backend.reads == 2);
+        assert(backend.readback == .73f && backend.device.channels.back().mute);
+    }
+    p.prepare(true);
+    p.sound.endpoint = L"mock";
+    p.sound.channels = {{L"1", L"app", L"App", .5f, true}, {L"2", L"app", L"App", .2f, false}};
+    p.rebuild();
+    expansionTest(p, L"app/expand");
+    p.close();
     DestroyWindow(host);
 }
 int main() {
     statusTests();
     fileTests();
     mixerTests();
+    errorTest();
     hiddenTest();
 }

@@ -10,7 +10,15 @@ struct Store : Feed {
     fs::path folder;
     HANDLE stop{};
     std::thread watcher;
-    bool retry = false;
+    std::map<S, ULONGLONG> deadlines;
+    UINT retryDelay(ULONGLONG tick = GetTickCount64()) const {
+        if (deadlines.empty())
+            return 0;
+        ULONGLONG earliest = ~ULONGLONG{};
+        for (auto &[key, due] : deadlines)
+            earliest = std::min(earliest, due);
+        return earliest <= tick ? 1 : UINT(earliest - tick);
+    }
     ~Store() {
         if (stop) {
             SetEvent(stop);
@@ -108,12 +116,13 @@ struct Store : Feed {
         data.resize(count);
         return data;
     }
-    void scan(bool second = false) {
-        retry = false;
+    void scan(ULONGLONG tick = GetTickCount64()) {
+        std::map<S, ULONGLONG> pending;
         overflow = false;
         error = false;
         std::error_code ec;
         if (folder.empty() || !safe(folder)) {
+            deadlines.clear();
             error = true;
             for (auto &[k, s] : sources)
                 s.invalid = true;
@@ -137,21 +146,25 @@ struct Store : Feed {
                 if (s.label.empty() || value.updated >= s.updated)
                     s = std::move(value);
             } catch (InvalidFeed failure) {
-                if (second) {
+                auto found = deadlines.find(key);
+                auto due = found == deadlines.end() ? tick + 250 : found->second;
+                if (s.invalid || tick >= due) {
                     s.invalid = true;
                     s.tooLarge = failure.limitExceeded;
                 } else
-                    retry = true;
+                    pending[key] = due;
             }
         }
         if (ec) {
+            deadlines.clear();
             error = true;
             for (auto &[k, s] : sources)
                 s.invalid = true;
             return;
         }
         sources.swap(next);
-        if (!overflow && !retry) {
+        deadlines.swap(pending);
+        if (!overflow && deadlines.empty()) {
             std::set<S> keep;
             for (auto &[k, s] : sources)
                 for (auto &a : s.alerts)

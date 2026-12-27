@@ -193,6 +193,12 @@ struct Binding {
             return SUCCEEDED(n < 0 ? vol->SetMute(mute, &context) : vol->SetMasterVolume(v, &context));
         });
     }
+    void retry() {
+        reset();
+        if (devices)
+            devices->UnregisterEndpointNotificationCallback(sink.Get());
+        devices.Reset();
+    }
     Snapshot query() {
         Snapshot s;
         s.error = L"Audio service unavailable. Retry.";
@@ -303,6 +309,7 @@ void Worker::start(HWND h, UINT generation) {
     stopping = false;
     refresh = false;
     latest = {};
+    partialFailure = false;
     requests.clear();
     thread = std::thread([this, h, generation] {
         auto post = [&](Snapshot s) {
@@ -321,29 +328,7 @@ void Worker::start(HWND h, UINT generation) {
         {
             Binding b;
             b.sink.Attach(new Sink);
-            HANDLE events[] = {wake, b.sink->event};
-            do {
-                std::vector<Command> todo;
-                {
-                    std::lock_guard<std::mutex> l(lock);
-                    requests.swap(todo);
-                }
-                if (refresh.exchange(false)) {
-                    b.reset();
-                    if (b.devices)
-                        b.devices->UnregisterEndpointNotificationCallback(b.sink.Get());
-                    b.devices.Reset();
-                }
-                bool ok = true;
-                for (auto &cmd : todo)
-                    if (!stopping && !b.write(cmd))
-                        ok = false;
-                auto s = b.query();
-                if (!ok)
-                    s.error = L"Some controls changed or failed. Check current values.";
-                post(std::move(s));
-            } while (!stopping && WaitForMultipleObjects(2, events, FALSE, INFINITE) != WAIT_FAILED &&
-                     !stopping);
+            run(h, generation, b, b.sink->event);
         }
         CoUninitialize();
     });

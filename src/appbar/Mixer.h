@@ -20,6 +20,7 @@ struct Snapshot {
     S endpoint, name, error;
     std::map<S, S> outputs;
     std::vector<Channel> channels;
+    bool partial = false;
 };
 struct Command {
     S endpoint;
@@ -58,6 +59,41 @@ struct Worker {
     std::thread thread;
     std::mutex lock;
     Snapshot latest;
+    bool partialFailure = false;
+    // The stop boundary closes admission under the same lock as the queue.
+    // Finish each accepted batch and its readback before releasing the binding.
+    template <class Backend> void run(HWND h, UINT generation, Backend &backend, HANDLE changes) {
+        HANDLE events[] = {wake, changes};
+        for (;;) {
+            std::vector<Command> todo;
+            bool retry;
+            {
+                std::lock_guard<std::mutex> l(lock);
+                if (stopping && requests.empty())
+                    return;
+                requests.swap(todo);
+                retry = refresh.exchange(false);
+            }
+            bool failed = false;
+            for (auto &cmd : todo)
+                if (!backend.write(cmd))
+                    failed = true;
+            if (retry)
+                backend.retry();
+            auto snapshot = backend.query();
+            {
+                std::lock_guard<std::mutex> l(lock);
+                latest = std::move(snapshot);
+                partialFailure |= failed || (!latest.endpoint.empty() && !latest.error.empty());
+            }
+            if (h)
+                PostMessageW(h, updated, generation, 0);
+            if (stopping)
+                continue;
+            if (WaitForMultipleObjects(changes ? 2 : 1, events, FALSE, INFINITE) == WAIT_FAILED)
+                return;
+        }
+    }
     std::vector<Command> requests;
     std::atomic<bool> stopping{false}, refresh{false};
     HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -69,6 +105,8 @@ struct Worker {
     void start(HWND h, UINT generation);
     void send(Command c) {
         std::lock_guard<std::mutex> l(lock);
+        if (stopping)
+            return;
         if (c.members.empty())
             refresh = true;
         else if (!requests.empty() && requests.back().members == c.members &&
@@ -78,12 +116,20 @@ struct Worker {
             requests.push_back(std::move(c));
         SetEvent(wake);
     }
-    Snapshot read() {
+    Snapshot read(bool dragging = false, const S &endpoint = {}) {
         std::lock_guard<std::mutex> l(lock);
-        return latest;
+        auto result = latest;
+        if (partialFailure && (!dragging || endpoint != result.endpoint)) {
+            result.partial = true;
+            partialFailure = false;
+        }
+        return result;
     }
     void stop() {
-        stopping = true;
+        {
+            std::lock_guard<std::mutex> l(lock);
+            stopping = true;
+        }
         SetEvent(wake);
         if (thread.joinable())
             thread.join();
