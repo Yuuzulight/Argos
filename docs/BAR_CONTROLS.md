@@ -1,0 +1,59 @@
+# Bar controls and verification
+
+Open AI usage or Quick settings from the bar. From the configured Search hotkey, Tab moves to AI usage and Shift+Tab moves to Quick settings. Enter or Space opens the focused button. Inside a drawer, Tab and Shift+Tab move between actions and Escape dismisses it. Use arrows, Page Up/Down and Home/End on a slider.
+
+## Local status feed
+
+Write UTF-8 JSON to `%LOCALAPPDATA%\MashironLabs\Argos\status\<source>.json`. Use one writer per source. Flush and close a sibling temporary file before atomically replacing the snapshot. Every snapshot replaces that source's quotas and alerts. The bar never signs in to a provider. It only displays data a local producer supplies.
+
+Example for `example.json` using illustrative dates. Supply current UTC dates for live data.
+
+```json
+{
+  "schemaVersion": 1,
+  "source": "example",
+  "label": "Example",
+  "updatedAt": "2026-12-27T04:00:00Z",
+  "ttlSeconds": 900,
+  "quotas": [{
+    "id": "daily", "label": "Daily", "limit": 200, "used": 70,
+    "windowStart": "2026-12-27T00:00:00Z",
+    "resetAt": "2026-12-28T00:00:00Z"
+  }],
+  "alerts": [{
+    "id": "review-17", "agent": "Reviewer", "state": "needs-you",
+    "summary": "Review benchmark results", "occurredAt": "2026-12-27T03:58:00Z"
+  }]
+}
+```
+
+Use lowercase ASCII identifiers of 1–64 characters, starting with a letter or digit. Subsequent characters can also include hyphens and underscores. Use unique IDs per collection. Limits are 32 files, 64 KiB each, 16 quotas and 64 alerts per source. Labels and agent names allow 64 UTF-16 units and summaries allow 160. TTL is 30–86400 whole seconds. Window bounds may be absent or null. Pace compares usage to elapsed time at the snapshot date. A reset requires a new snapshot. Use a new event ID when changing from `needs-you` to `done`. Mark read only records local IDs in the sibling `status-read.txt` outside the feed folder. Remove resolved events in the next snapshot.
+
+## Audio behavior
+
+Quick settings reads the default multimedia render endpoint. Change in Windows opens `ms-settings:sound`. No validated system-default switching adapter was found in the base tree. Outputs are listed for reference. Reopen the drawer to check the actual default. Some apps keep a separate route. The bar never changes routing or opens a microphone. A group command targets the displayed session instances, and mute is independent of scalar volume.
+
+## Acceptance audit
+
+Base `1a8a4fdcfd736e316175eda1edcb5b0214e44971`. Windows x64, Visual Studio 18, Release, below-normal priority. Run from the project root.
+
+```powershell
+(Get-Process -Id $PID).PriorityClass = 'BelowNormal'
+cmake -S . -B build
+cmake --build build --config Release -j 2
+ctest --test-dir build -C Release -j 1 --output-on-failure
+```
+
+All 21 tests passed. The following evidence comes from `argos_controls_test` and source inspection.
+
+| Gate | Result | Scope |
+|---|---|---|
+| Feed logic | Pass | Example gives 65% left and +18.3 points. Four source IDs, sorting, priority, invalid fields, duplicate keys/events, invalid UTF-8, tiny fractions, overage, TTL, clock skew and reset. |
+| Isolated files | Pass | Empty directory, older update, retry, invalid replacement, recovery, removal, read-marker pruning and source overflow. |
+| Live file notifications | Untested | Concurrent producer races, watcher recovery, sleep and system clock broadcasts require integration testing. |
+| Feed execution | Pass by inspection | Text goes to labels and local IDs. Shell destinations are the fixed status directory and Windows Sound settings. |
+| Mixer model | Pass | Two mock endpoint IDs with identical names, mixed groups, distinct app identities, removed and new sessions, stale endpoint rejection, partial failure and unchanged mute. |
+| Hidden controls | Pass | Invisible native windows, slider position and page step, final drag command, replacement snapshot, stale generation rejection, repeated close and child HWND destruction. No endpoint opened. |
+| Live audio | Untested | Hardware unplug, role changes, external volume, service restart, callbacks and Settings return need an isolated interactive host. Direct switching is unavailable. |
+| Accessibility and presentation | Untested | Native control roles and keyboard handling implemented. Narrator announcements, expanded states, focus visuals, touch, DPI, long names, monitor edges, High Contrast and actual contrast over wallpaper need interactive review. Drawers use opaque neutral surfaces and native focus indicators. No screenshots or measured contrast. |
+| Leak benchmark | Untested | No benchmark clearance. No 100-cycle test, GDI/USER counts, callback-retention measurement or private-commit series. Hidden-window destruction alone does not establish leak freedom. |

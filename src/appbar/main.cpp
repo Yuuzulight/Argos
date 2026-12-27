@@ -16,6 +16,7 @@
 #include <roapi.h>
 #include "Recovery.h"
 #include "Overlay.h"
+#include "Controls.h"
 
 namespace {
 using namespace argos;
@@ -50,12 +51,15 @@ BOOL WINAPI consoleHandler(DWORD) {
 }
 struct Bar {
     Overlay overlay;
+    controls::Panel panel;
     Replacement<> replacement;
     int mods{}, key{};
     void open(bool alerts) {
+        panel.close();
         overlay.show(hwnd,alerts,prefs.theme,factory.Get(),font.Get(),scale);
     }
     void shutdown() {
+        panel.close();
         consoleWindow = nullptr;
         UnregisterHotKey(hwnd,1);
         replacement.update(false);
@@ -98,7 +102,7 @@ struct Bar {
         std::make_unique<Clock>(),
         BarWorkspace([this] { return tiling::backend(prefs.workspaceBackend).value_or(tiling::Backend::Auto); }),
         DesktopMeasure("ActiveWindow"),
-        DesktopMeasure("AudioVolume"), DesktopMeasure("Battery"),   DesktopMeasure("Network"),
+        nullptr, DesktopMeasure("Battery"),   DesktopMeasure("Network"),
         DesktopMeasure("Media")};
     std::vector<Pill> pills, painted;
     bool arranging = false, dirty = false;
@@ -139,6 +143,7 @@ struct Bar {
         font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         geometry = view.layout(scale, metrics(L"Ag").height * scale);
+        geometry.height = std::max(geometry.height, int(scale * ((GetSystemMetrics(SM_DIGITIZER) & NID_READY) ? 48 : 32)));
         finish = Backdrop(hwnd, material);
         if (!bar->reserve(info.rcMonitor, geometry.reservation(), layer, primary))
             return false;
@@ -158,7 +163,7 @@ struct Bar {
         auto now = GetTickCount64();
         pending.system.percent[1] = passive.read(0, now);
         pending.system.percent[4] = passive.read(1, now);
-        for (auto &source : sources) source->Update();
+        for (auto &source : sources) if (source) source->Update();
         auto &desktop = static_cast<WorkspaceMeasure *>(sources[1].get())->sample();
         auto &track = static_cast<MediaMeasure *>(sources[6].get())->sample();
         pending.bind(track);
@@ -170,12 +175,19 @@ struct Bar {
         std::vector<Pill> next;
         HRGN mask = CreateRectRgn(0, 0, 0, 0);
         auto alerts = overlay.inbox.read(false,true);
-        for (int slot : {10,8,0,7,9,6,1,3,4,5,2}) {
+        bool hasAI = false, hasSound = false;
+        for (int slot : {10,8,0,9,12,11,7,6,1,4,5,2}) {
             if (slot == 10 && !prefs.replaceTaskbar) continue;
             // Keep the three drawer triggers ahead of optional status pills.
             auto *source = slot >= 7 ? nullptr : sources[slot].get();
             auto cpu = pending.system.value(0);
             Text label = source ? source->ValueText() : L"CPU " + Text(cpu.begin(), cpu.end());
+            int ringCount = 1;
+            if (slot == 11) {
+                ringCount = right-left >= 240*scale ? 3 : 1;
+                label = panel.feed.title(usage::now(),ringCount == 1);
+            }
+            if (slot == 12) label.clear();
             if (slot == 8) label = L"Search";
             if (slot == 10) label = L"Start";
             if (slot == 9) {
@@ -193,6 +205,14 @@ struct Bar {
             if (slot == 1 || slot == 2 || slot == 6)
                 label = Ellipsize(label, [this](const Text &s) { return metrics(s).width; });
             int width = int(std::ceil(metrics(label).width * scale)) + 2 * g.padding;
+            if (slot == 11) {
+                width = int(scale * (20*ringCount + 20 + metrics(label).width));
+                if (width > right - left) {
+                    ringCount = 1;
+                    width = int(scale * (40 + metrics(panel.feed.title(usage::now(), true)).width));
+                }
+            }
+            if (slot == 12) width = geometry.height;
             if (slot == 6) width += int(44 * scale);
             if (slot == 1 && desktopCount && view.mode != Indicators::Numbers)
                 width = int(scale * (view.mode == Indicators::Dots ? 17 + desktopCount * 14 : desktopCount * 24)) + 2*g.padding;
@@ -204,6 +224,10 @@ struct Bar {
             else
                 right -= width + g.gap;
             RECT r{x, g.margin, x + width, g.margin + g.height};
+            if (slot == 11 || slot == 12) {
+                (slot == 11 ? hasAI : hasSound) = true;
+                panel.place(slot == 11 ? panel.ai : panel.speaker, r, ringCount);
+            }
             auto media = dynamic_cast<MediaMeasure *>(source);
             next.push_back({r, source, label, media ? media->binding() : SessionControl{}, slot});
             HRGN shape =
@@ -211,6 +235,8 @@ struct Bar {
             CombineRgn(mask, mask, shape, RGN_OR);
             DeleteObject(shape);
         }
+        if (!hasAI) ShowWindow(panel.ai, SW_HIDE);
+        if (!hasSound) ShowWindow(panel.speaker, SW_HIDE);
         if (view.sculpted) {
             SetRectRgn(mask, 0, 0, 0, 0);
             auto group = [&](int a, int b) {
@@ -276,6 +302,7 @@ struct Bar {
         auto accent = color("accent");
         if (view.sculpted) target->Clear(color("bg", COLOR_WINDOW));
         for (auto &p : pills) {
+            if (p.slot == 11 || p.slot == 12) continue;
             auto r = p.bounds;
             float radius = geometry.radius() - .5f;
             auto shape = D2D1::RoundedRect(
@@ -358,6 +385,7 @@ struct Bar {
                 std::any_of(painted.begin(),painted.end(),[](auto &p){return p.slot == 10;}));
     }
     void action(UINT msg, WPARAM keys, LPARAM pos) {
+        panel.close();
         POINT pt{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
         if (msg == WM_MOUSEWHEEL)
             ScreenToClient(hwnd, &pt);
@@ -376,8 +404,6 @@ struct Bar {
                     } else open(p.slot == 9);
                     return;
                 }
-                if (auto audio = dynamic_cast<AudioVolumeMeasure *>(p.measure))
-                    audio->control(wheel ? wheel > 0 ? Sound::Up : Sound::Down : Sound::ToggleMute);
                 if (!wheel && (!p.measure || p.measure == sources[0].get() || p.measure == sources[6].get())) {
                     RECT anchor = p.bounds;
                     MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT *>(&anchor), 2);
@@ -408,6 +434,35 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
+    case WM_DRAWITEM:
+        if (wp == controls::usageId || wp == controls::soundId) {
+            auto color = [&](const char *key, int fallback) -> D2D1_COLOR_F {
+                if (self->finish.contrast) return Bar::systemColor(fallback);
+                return D2D1::ColorF(std::stoul(self->colors.at(key), nullptr, 16) & 0xffffff);
+            };
+            self->panel.draw(*reinterpret_cast<DRAWITEMSTRUCT *>(lp), self->factory.Get(), self->font.Get(),
+                             self->scale, color("surface",COLOR_WINDOW), color("text",COLOR_WINDOWTEXT));
+            return TRUE;
+        }
+        break;
+    case WM_COMMAND:
+        if (LOWORD(wp) == controls::usageId || LOWORD(wp) == controls::soundId) {
+            self->overlay.close();
+            self->popup.dismiss();
+            self->panel.open(LOWORD(wp) == controls::soundId);
+            return 0;
+        }
+        break;
+    case usage::changed:
+        SetTimer(h, 3, 250, nullptr);
+        return 0;
+    case WM_ACTIVATEAPP:
+        if (!wp) self->panel.close();
+        break;
+    case WM_TIMECHANGE:
+    case WM_POWERBROADCAST:
+        self->panel.scan();
+        return TRUE;
     case AppBar::callback:
         if (wp == ABN_POSCHANGED && !self->arranging)
             PostMessageW(h, refresh, 0, 0);
@@ -425,8 +480,28 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case refresh:
         if (!self->arrange())
             DestroyWindow(h);
+        else if (self->panel.window) self->panel.layout();
         return 0;
     case WM_TIMER:
+        if (wp == 3 || wp == 4) {
+            KillTimer(h, wp);
+            self->panel.scan(wp == 4);
+            return 0;
+        }
+        if (wp == 5) self->panel.schedule();
+        if ((wp == 1 || wp == 5) && self->panel.window && !self->panel.audio) {
+            auto &panel = self->panel;
+            auto t = usage::now();
+            auto status = panel.feed.title(t) + std::to_wstring(int64_t(t / 60));
+            for (auto &[key,s] : panel.feed.sources) {
+                if (s.live(t)) status += key + L".";
+                for (auto &q : s.quotas) if (q.reset <= t) status += q.id + L"/";
+            }
+            if (panel.lastStatus != status) {
+                panel.lastStatus = status;
+                panel.rebuild();
+            }
+        }
         if (!IsWindowVisible(h)) return 0;
         if (wp == 2) self->frame();
         else self->update();
@@ -451,6 +526,7 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SHOWWINDOW:
         if (wp) SetTimer(h, 1, 1000, nullptr);
         else {
+            self->panel.close();
             KillTimer(h, 1);
             self->stopFrames();
             self->replacement.update(false);
@@ -511,12 +587,14 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     if (!RegisterClassW(&wc))
         return 1;
-    b.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Argos", WS_POPUP,
+    b.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Argos", WS_POPUP | WS_CLIPCHILDREN,
                              0, 0, 1, 1, nullptr, nullptr, instance, nullptr);
     if (!b.hwnd)
         return 1;
     b.bar = std::make_unique<AppBar>(b.hwnd);
     SetWindowLongPtrW(b.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&b));
+    b.panel.factory = b.factory.Get();
+    b.panel.init(b.hwnd,b.settings.parent_path().parent_path());
     if (!b.arrange())
         return 1;
     consoleWindow = b.hwnd;
@@ -525,6 +603,17 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     ShowWindow(b.hwnd, SW_SHOWNOACTIVATE);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        // Search is already reachable via the configured global hotkey.
+        if (msg.message == WM_KEYDOWN && msg.hwnd == b.overlay.hwnd && msg.wParam == VK_TAB) {
+            HWND target = GetKeyState(VK_SHIFT) < 0 ? b.panel.speaker : b.panel.ai;
+            if (IsWindowVisible(target)) {
+                b.overlay.close();
+                SetForegroundWindow(b.hwnd);
+                SetFocus(target);
+                continue;
+            }
+        }
+        if (b.panel.key(msg)) continue;
         if (b.popup.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
