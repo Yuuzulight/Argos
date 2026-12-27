@@ -8,60 +8,104 @@
   <img src="docs/assets/argos-architecture-light.svg" width="760" alt="Argos source overview. Wallpaper colors, desktop measures and skin settings feed the C++17 engine. The desktop bar, popout drawers and Manager use native Windows surfaces.">
 </picture>
 
-A native C++/Win32 desktop widget/skin engine for Windows — draws
-transparent, optionally always-on-top "widgets" showing live system data (clock,
-CPU/RAM/disk usage), configured via plain-text skin files. Not a taskbar
-replacement; Argos never touches, injects into, or patches `explorer.exe`
-or any other process — every widget is Argos's own window, drawn with
-standard Win32/Direct2D APIs.
+Argos adds desktop widgets and an optional top bar to Windows. Use Manager
+to choose skins, import `.argos` packs or match your wallpaper with Chroma.
+Windows keeps its taskbar unless you opt in to replacement.
 
-## Using the v1.0 portable build
+[Published v1.1.0](https://github.com/Yuuzulight/Argos/releases/tag/v1.1.0) · The v1.2 features below describe main. CMake and the bundled changelog still say 1.0.0.
 
-Extract the whole ZIP to a stable folder on Windows 10 or 11 and run
-`ArgosManager.exe`. Keep the adjacent `skins` folder. The executable is
-unsigned and SmartScreen may warn on first launch. Verify the source before
-choosing **More info** and **Run anyway**.
+## Get started
 
-On startup Argos copies missing Clock, CPU, RAM and Disk folders into
-`%LOCALAPPDATA%\Argos\Skins`. The translucent indigo cards use the existing Text and Bar meters.
-Existing folders are left alone, including
-renamed or edited INIs. To restore one sample, exit Argos, move its folder
-outside Skins and restart. See [the skin format](docs/SKIN_FORMAT.md).
+Extract the whole portable ZIP and keep `skins` beside `ArgosManager.exe`.
+Run Manager to enable Clock, CPU, RAM or Disk. Drag a widget to move it,
+hold Shift to bypass snapping or right-click for lock and click-through.
+Closing Manager hides it in the tray. Use the tray menu to exit or turn off
+**Start at login** before moving the folder.
 
-- Click a row to enable or disable a widget. Drag the widget to move it.
-  Edges snap within 10 DIPs of the work area or nearby widgets. Hold Shift
-  while dragging to bypass snapping. Refresh rescans folders and reloads changed files.
-- Right-click a widget to lock its position, toggle click-through or always
-  on top, open its INI, reload just that skin, or hide it. The same menu
-  remains accessible through the tray when click-through is enabled.
-- Close hides the manager. Left-click its tray icon to reopen. Right-click
-  for Open, Reload, Start at login, per-widget Click through and Always on
-  top, or Exit. Turn off click-through before dragging.
-- Argos stores enabled flags, monitor-relative pixel offsets, click-through
-  and topmost settings in `%LOCALAPPDATA%\Argos\state.ini`. Saved settings
-  override skin defaults. Exit and move the file aside to reset. Check
-  `argos.log` in the same directory for load and save errors.
-  If startup cannot read the file, changes stay in memory for that session.
-  Unlock or repair the file and restart to resume saving. After a successful
-  load, Argos retries failed writes on exit even with no widgets enabled.
-- Start at login is opt-in. It sets the `Argos` value under
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` to the quoted
-  executable path plus `--tray`. Toggle it off before moving or removing
-  the program. You can also delete just that value manually. Exit before
-  deleting the extracted files. Your local profile remains.
-- Pass a custom directory, e.g. `ArgosManager.exe skins`, to preview
-  other skins without seeding or reading/writing the default state.
+Manager seeds missing samples in `%LOCALAPPDATA%\Argos\Skins`.
+Edit a [skin file](docs/SKIN_FORMAT.md) and refresh to reload it.
+Widget state lives in `state.ini` under `%LOCALAPPDATA%\Argos`.
+Check `argos.log` there for load and save errors.
 
-## Building
+### Optional desktop bar
 
-Requires Visual Studio 2022 Build Tools (or Visual Studio 2022) with the
-"Desktop development with C++" workload, and CMake 3.20+ (VS Build Tools
-ships its own, under
-`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`).
+Run `argos_bar.exe` to reserve the primary monitor's top edge. Click the clock,
+CPU or media pill for Calendar, System or Media. Drag the scrubber to seek
+when supported. Middle-click to change the bar layout, Shift-middle-click
+to change workspace indicators and right-click a pill to quit.
 
-From a "Developer Command Prompt for VS 2022" (this also puts VS's own
-bundled Ninja on `PATH`, so `-G Ninja` below works without installing
-Ninja separately):
+In `%LOCALAPPDATA%\Argos\settings.ini`, the `[Layout]` setting
+`WorkspaceBackend=Auto` tries GlazeWM, then Komorebi, with Windows virtual
+desktops as fallback. Windows controls glass effects. High Contrast uses
+opaque system colors. Some pills may disappear when space is tight.
+
+## What's new in v1.2
+
+### Glass Window Switcher and App Launcher
+
+Press **Alt+Space** or click **Search** if another app owns the shortcut.
+Type part of a window title, process name or app name. Use the arrows or
+wheel to select, then Enter or a click to switch or launch. Esc closes Search.
+Actions target the row you saw even if results refresh. The launcher indexes
+up to 4,096 Start Menu shortcuts and local `PATH` executables combined.
+To remap the shortcut, edit `switcher_modifiers` and `switcher_key` in `[Layout]`.
+
+### WinRT Notification Pill
+
+Click **Alerts** to request Windows notification access. Windows may deny
+access or require package identity and the `userNotificationListener`
+capability. If the listener is unavailable, the drawer says so.
+Argos sets a 15-second request deadline and ignores stale responses.
+
+The badge counts unseen items in this session. Viewing the list marks them
+seen in Argos. The cache holds up to 128 recent alerts and previews can
+appear on the bar. **Dismiss** or **Delete** asks Windows to remove the
+selected notification too.
+
+### Taskbar Replacement (off by default)
+
+In Manager, select **Replace Windows taskbar while Argos Bar runs** and
+**Apply**. Start sends Ctrl+Esc. Argos keeps its top bar and hides visible
+Explorer taskbars only when Start is displayed and a separate `--recover`
+helper is ready. If the helper fails to start or misses the 2.5-second
+readiness wait, the taskbars stay in place.
+
+To restore them, clear the option and apply, or quit the bar normally.
+Argos checks visibility for up to 10 attempts within a 1.5-second retry
+budget. If confirmation fails, replacement stays disabled for that process
+and the bar reports exit code 2 on shutdown. A surviving helper keeps
+retrying after stop or a bar crash. **Do not end both processes together.**
+The budget covers the bar's checks only. Recovery has no guaranteed deadline.
+
+### Memory and build size
+
+The bar uses software Direct2D. Drawers allocate drawing resources on demand.
+Closing drawers and overlays releases surfaces and temporary buffers.
+After the last closes, Argos requests a working-set trim.
+
+The [Windows x64 Release fixture](https://github.com/Yuuzulight/Argos/blob/b202445d060d2b8aae9feec71fb8d868bf23d24d/bench/README.md)
+recorded these three-cycle medians after close and before trimming.
+
+| Measurement | Before #23 | With #23 |
+| --- | ---: | ---: |
+| Private working set | 10.72 MiB | 5.43 MiB |
+| Private commit | 12.74 MiB | 7.27 MiB |
+| GDI objects | 4 | 0 |
+
+The synthetic fixture reached 0.08 MiB median private working set after
+trimming. Pages can return on reopen. These figures do not predict live
+desktop RAM or animation latency. The same report lists these executable
+sizes for those builds, in bytes.
+
+| Executable | Before #23 | With #23 |
+| --- | ---: | ---: |
+| `argos_bar.exe` | 679,936 | 682,496 |
+| `ArgosManager.exe` | 781,824 | 783,360 |
+
+## Build and test
+
+Use a Visual Studio 2022 Developer Command Prompt with Desktop development
+with C++, Ninja and CMake 3.20 or newer.
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -69,79 +113,12 @@ cmake --build build -j 2
 ctest --test-dir build --output-on-failure -j 1
 ```
 
-Ninja is a single-config generator, so `CMAKE_BUILD_TYPE` has to be
-chosen at configure time -- use `Debug` in place of `Release` above for a
-debug build.
+[#22](https://github.com/Yuuzulight/Argos/pull/22) reported 19 serial tests passing.
+[#23](https://github.com/Yuuzulight/Argos/pull/23) added the transient resource test
+and reported all 20 passing. These runs do not establish live Windows
+notification access or taskbar recovery on your machine.
 
-The 16 headless suites cover desktop data, bar and drawer logic, Chroma,
-Manager settings, pack validation, snapping, parsing, directory scans, persistence with
-mocked login settings, and skin installation in temporary directories.
-Assertions remain active in Release. The two demo executables are graphical
-and are excluded from CTest and the package.
-
-## Packaging
-
-From the Release build directory run `cpack -G ZIP -C Release`. The archive
-includes ArgosManager.exe and argos_bar.exe with the static MSVC runtime,
-four starter skins, README, LICENSE, NOTICE, CHANGELOG and the skin format guide. The Windows workflow builds, tests and
-packages on pull requests and main. Manual runs and the `v1.0.0` tag also
-upload the ZIP as an Actions artifact for review. Publishing a GitHub
-release is a separate step.
-
-### Optional desktop bar
-
-Run `argos_bar.exe` separately to reserve the top edge of the primary monitor.
-The default is Acrylic and always-on-top. Use `--mica` or `--solid` for
-material and `--normal` or `--bottom` for window order. Right-click any
-pill to quit and release the reservation. Click volume to toggle mute. Scroll over volume or media
-to step volume or skip tracks. Click the clock, CPU or media pill for its drawer.
-The bar passively receives device-wide GPU and VRAM percentages from active
-Argos skin measures. Missing or older than five seconds reads as Unavailable.
-The bar does no GPU polling.
-
-Middle-click to switch between Floating Pills and the 30 DIP concave notch
-(`--notch` at startup). Shift-middle-click cycles Numbers, Morphing Dots and
-Kanji. Use `--dots` or `--kanji` to choose at startup. The bar reads
-`%LOCALAPPDATA%\Argos\settings.ini` every second. Choose Chroma (Wallpaper)
-in Manager and Apply to follow wallpaper changes. Windows High Contrast takes priority.
-
-### Search, notifications and optional taskbar replacement
-
-Press **Alt+Space** or click **Search**. Type a window title, process name or
-application name. Use the arrow keys or wheel, Enter or click to activate,
-Backspace to edit and Esc to close. Argos indexes Start Menu links and local
-PATH executables once per launch. If another app owns the shortcut, use Search.
-In [Layout], switcher_modifiers defaults to 1 and switcher_key to 32. Use decimal
-Win32 modifier bits (Alt 1, Ctrl 2, Shift 4, Win 8) and a decimal virtual key.
-For example, Ctrl+Shift+K uses 6 and 75.
-
-**Alerts** requests Windows notification access on first click. The badge counts
-notifications unseen in this session. Opening the drawer marks the list read.
-Dismiss or Delete removes the selected toast from Windows. Previews may be
-visible on the bar. Windows can deny access or require package identity and
-the userNotificationListener capability. The portable build shows an unavailable
-state when it cannot use the listener.
-
-**Replace Windows taskbar** in Manager takes effect on Apply while the bar runs.
-The [Layout] setting replace_taskbar defaults to false. With true, Start invokes
-Ctrl+Esc. Argos keeps its top reservation and hides visible Explorer taskbars
-only after an independent copy of argos_bar.exe in --recover mode signals ready.
-If launch or acknowledgement fails, Windows taskbars stay in place. Toggle off
-and reapply to retry. Close the bar normally or disable replacement to restore.
-Do not end both processes together. The helper needs to survive to recover
-from a bar crash. Explorer auto-hide settings are left alone.
-
-In the existing `[Layout]` section, set `WorkspaceBackend` to `Auto` (default),
-`GlazeWM`, `Komorebi` or `WindowsVirtualDesktop`. Auto tries GlazeWM on
-`127.0.0.1:6123` first, then Komorebi on its default local socket and a
-private notification pipe. It keeps the connected manager until disconnect.
-Windows desktops appear while reconnecting, with retries up to 30 seconds
-apart. Numbers mode shows workspace names when available. Dots and Kanji
-show positions one through ten and switch to text for later selections.
-
-The bar draws through a software Direct2D DC. Windows controls final DWM
-composition and whether glass effects are visible. High Contrast uses opaque
-system colors. Unavailable sources and pills too wide to fit are omitted.
+Run `cpack -G ZIP -C Release` from the build directory for a local package.
 
 ## License
 
