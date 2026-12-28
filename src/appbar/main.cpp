@@ -61,10 +61,10 @@ struct Bar {
         overlay.show(hwnd,alerts,prefs.theme,factory.Get(),font.Get(),scale);
     }
     void shutdown() {
-        panel.close();
         consoleWindow = nullptr;
         UnregisterHotKey(hwnd,1);
         replacement.update(false);
+        panel.close();
     }
     HWND hwnd{};
     Presentation view;
@@ -187,7 +187,12 @@ struct Bar {
             if (slot == barSampling::volumeSlot) {
                 auto *audio = dynamic_cast<AudioVolumeMeasure *>(source);
                 if (!audio) continue;
-                label = barSampling::volumeLabel(*audio, IsWindowVisible(hwnd) && !IsIconic(hwnd),
+                barSampling::VolumeGate gate{
+                    IsWindowVisible(hwnd) && !IsIconic(hwnd),
+                    throttle.paused,
+                    bar && bar->fullscreenApp()
+                };
+                label = barSampling::volumeLabel(*audio, gate,
                     right - left - 2 * g.padding, [this](const Text &text) {
                         return int(std::ceil(metrics(text).width * scale));
                     });
@@ -483,6 +488,12 @@ LRESULT CALLBACK procedure(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case AppBar::callback:
         if (wp == ABN_POSCHANGED && !self->arranging)
             PostMessageW(h, refresh, 0, 0);
+        else if (wp == ABN_FULLSCREENAPP && self->bar && self->bar->setFullscreen(lp != 0)) {
+            if (lp != 0)
+                self->panel.close();
+            if (IsWindowVisible(h))
+                PostMessageW(h, sampleAfterShow, 0, 0);
+        }
         return 0;
     case WM_SETTINGCHANGE:
         liveTheme.notify(msg, wp);
@@ -617,6 +628,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     b.bar = std::make_unique<AppBar>(b.hwnd);
     SetWindowLongPtrW(b.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&b));
     b.panel.factory = b.factory.Get();
+    b.panel.startWorker = [](mixer::Worker &w, HWND h, UINT gen) { w.start(h, gen); };
     b.panel.init(b.hwnd,b.settings.parent_path().parent_path());
     if (!b.arrange())
         return 1;

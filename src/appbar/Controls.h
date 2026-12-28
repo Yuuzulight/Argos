@@ -42,6 +42,7 @@ inline void ring(ID2D1RenderTarget *t, ID2D1SolidColorBrush *b, float x, float y
 struct Panel {
     Store feed;
     std::unique_ptr<mixer::Worker> worker;
+    std::function<void(mixer::Worker &, HWND, UINT)> startWorker;
     mixer::Snapshot sound;
     HWND bar{}, ai{}, speaker{}, tip{}, window{}, body{}, closeButton{}, trigger{};
     S description, label, lastStatus;
@@ -216,6 +217,7 @@ struct Panel {
         if (IsWindowVisible(ai))
             InvalidateRect(ai, nullptr, FALSE);
     }
+    ~Panel() { close(); }
     void close(bool restore = false) {
         if (!window || closing)
             return;
@@ -229,7 +231,10 @@ struct Panel {
             worker->send(std::move(throttled));
         throttled = {};
         ShowWindow(old, SW_HIDE);
-        worker.reset();
+        if (worker) {
+            worker->stop();
+            worker.reset();
+        }
         DestroyWindow(old);
         if (font)
             DeleteObject(font);
@@ -437,7 +442,10 @@ struct Panel {
               : g.first.mute ? L"Unmute"
                              : L"Mute") +
                 L" · " + name,
-            key + L"/mute", [this, c] { worker->send(c); });
+            key + L"/mute", [this, c] {
+                if (worker)
+                    worker->send(c);
+            });
         c.percent = value;
         add(name + L" volume in percent · " + amount, key + L"/volume", {}, c);
     }
@@ -457,7 +465,8 @@ struct Panel {
         if (sound.partial || !sound.error.empty()) {
             add(L"Retry", L"retry", [this] {
                 sound.partial = false;
-                worker->send({});
+                if (worker)
+                    worker->send({});
             });
         }
         if (sound.endpoint.empty())
@@ -768,7 +777,11 @@ struct Panel {
         if (quick) {
             try {
                 worker = std::make_unique<mixer::Worker>();
-                worker->start(window, generation);
+                if (!startWorker) {
+                    close();
+                    return;
+                }
+                startWorker(*worker, window, generation);
             } catch (...) {
                 close();
                 return;

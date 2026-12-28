@@ -6,6 +6,8 @@
 #include <functional>
 #include <thread>
 #include <mutex>
+#include <condition_variable>
+#include <chrono>
 #include <atomic>
 #include <memory>
 namespace mixer {
@@ -56,23 +58,53 @@ template <class Write> bool apply(const Command &c, const S &current, Write writ
     return ok;
 }
 struct Worker {
+    static constexpr DWORD shutdownBudgetMs = 2000;
+    struct State {
+        std::mutex lock;
+        std::condition_variable finishedCv;
+        Snapshot latest;
+        bool partialFailure = false;
+        bool finished = false;
+        std::vector<Command> requests;
+        std::atomic<bool> stopping{false}, refresh{false}, abandoned{false};
+        HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        ~State() {
+            if (wake)
+                CloseHandle(wake);
+        }
+    };
+    struct FinishGuard {
+        std::shared_ptr<State> state;
+        ~FinishGuard() {
+            if (!state)
+                return;
+            {
+                std::lock_guard<std::mutex> l(state->lock);
+                state->finished = true;
+            }
+            state->finishedCv.notify_all();
+        }
+    };
+    std::shared_ptr<State> state = std::make_shared<State>();
     std::thread thread;
-    std::mutex lock;
-    Snapshot latest;
-    bool partialFailure = false;
+    DWORD stopTimeoutMs = shutdownBudgetMs;
+
     // The stop boundary closes admission under the same lock as the queue.
     // Finish each accepted batch and its readback before releasing the binding.
-    template <class Backend> void run(HWND h, UINT generation, Backend &backend, HANDLE changes) {
-        HANDLE events[] = {wake, changes};
+    template <class Backend>
+    static void run(State &s, HWND h, UINT generation, Backend &backend, HANDLE changes) {
+        if (!s.wake)
+            return;
+        HANDLE events[] = {s.wake, changes};
         for (;;) {
             std::vector<Command> todo;
             bool retry;
             {
-                std::lock_guard<std::mutex> l(lock);
-                if (stopping && requests.empty())
+                std::lock_guard<std::mutex> l(s.lock);
+                if (s.stopping && s.requests.empty())
                     return;
-                requests.swap(todo);
-                retry = refresh.exchange(false);
+                s.requests.swap(todo);
+                retry = s.refresh.exchange(false);
             }
             bool failed = false;
             for (auto &cmd : todo)
@@ -82,57 +114,90 @@ struct Worker {
                 backend.retry();
             auto snapshot = backend.query();
             {
-                std::lock_guard<std::mutex> l(lock);
-                latest = std::move(snapshot);
-                partialFailure |= failed || (!latest.endpoint.empty() && !latest.error.empty());
+                std::lock_guard<std::mutex> l(s.lock);
+                s.latest = std::move(snapshot);
+                s.partialFailure |= failed || (!s.latest.endpoint.empty() && !s.latest.error.empty());
             }
-            if (h)
+            if (h && !s.abandoned.load())
                 PostMessageW(h, updated, generation, 0);
-            if (stopping)
+            if (s.stopping)
                 continue;
             if (WaitForMultipleObjects(changes ? 2 : 1, events, FALSE, INFINITE) == WAIT_FAILED)
                 return;
         }
     }
-    std::vector<Command> requests;
-    std::atomic<bool> stopping{false}, refresh{false};
-    HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    ~Worker() {
-        stop();
-        if (wake)
-            CloseHandle(wake);
+
+    template <class Backend>
+    void startBackend(HWND h, UINT generation, std::shared_ptr<Backend> backend, HANDLE changes = nullptr) {
+        if (thread.joinable()) {
+            stop();
+            state = std::make_shared<State>();
+        } else if (!state || state->stopping || state->finished) {
+            state = std::make_shared<State>();
+        }
+        auto shared = state;
+        thread = std::thread([shared, h, generation, backend = std::move(backend), changes]() mutable {
+            FinishGuard done{shared};
+            {
+                auto owned = std::move(backend);
+                run(*shared, h, generation, *owned, changes);
+            }
+        });
     }
+
+    ~Worker() { stop(); }
     void start(HWND h, UINT generation);
     void send(Command c) {
-        std::lock_guard<std::mutex> l(lock);
-        if (stopping)
+        auto shared = state;
+        std::lock_guard<std::mutex> l(shared->lock);
+        if (shared->stopping)
             return;
         if (c.members.empty())
-            refresh = true;
-        else if (!requests.empty() && requests.back().members == c.members &&
-                 requests.back().endpoint == c.endpoint && requests.back().percent >= 0 && c.percent >= 0)
-            requests.back() = std::move(c);
+            shared->refresh = true;
+        else if (!shared->requests.empty() && shared->requests.back().members == c.members &&
+                 shared->requests.back().endpoint == c.endpoint && shared->requests.back().percent >= 0 &&
+                 c.percent >= 0)
+            shared->requests.back() = std::move(c);
         else
-            requests.push_back(std::move(c));
-        SetEvent(wake);
+            shared->requests.push_back(std::move(c));
+        if (shared->wake)
+            SetEvent(shared->wake);
     }
     Snapshot read(bool dragging = false, const S &endpoint = {}) {
-        std::lock_guard<std::mutex> l(lock);
-        auto result = latest;
-        if (partialFailure && (!dragging || endpoint != result.endpoint)) {
+        auto shared = state;
+        std::lock_guard<std::mutex> l(shared->lock);
+        auto result = shared->latest;
+        if (shared->partialFailure && (!dragging || endpoint != result.endpoint)) {
             result.partial = true;
-            partialFailure = false;
+            shared->partialFailure = false;
         }
         return result;
     }
-    void stop() {
+    bool stop(DWORD timeoutMs) {
+        auto shared = state;
         {
-            std::lock_guard<std::mutex> l(lock);
-            stopping = true;
+            std::lock_guard<std::mutex> l(shared->lock);
+            shared->stopping = true;
         }
-        SetEvent(wake);
-        if (thread.joinable())
+        if (shared->wake)
+            SetEvent(shared->wake);
+        if (!thread.joinable())
+            return true;
+        bool completed = false;
+        {
+            std::unique_lock<std::mutex> l(shared->lock);
+            completed = shared->finishedCv.wait_for(l, std::chrono::milliseconds(timeoutMs),
+                                                    [&] { return shared->finished; });
+            if (!completed)
+                shared->abandoned = true;
+        }
+        if (completed) {
             thread.join();
+            return true;
+        }
+        thread.detach();
+        return false;
     }
+    bool stop() { return stop(stopTimeoutMs); }
 };
 } // namespace mixer

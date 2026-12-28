@@ -31,6 +31,13 @@ struct Store : Feed {
         auto a = GetFileAttributesW(p.c_str());
         return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_REPARSE_POINT);
     }
+    template <class CheckRegular>
+    static bool acceptEntry(const fs::path &path, CheckRegular checkRegular) {
+        if (_wcsicmp(path.extension().c_str(), L".json") || !safe(path))
+            return false;
+        std::error_code entryEc;
+        return checkRegular(entryEc) && !entryEc;
+    }
     void start(HWND bar, fs::path root) {
         folder = root / L"MashironLabs" / L"Argos" / L"status";
         std::error_code ec;
@@ -131,7 +138,7 @@ struct Store : Feed {
         std::map<S, Source> next;
         for (fs::directory_iterator i(folder, ec), end; i != end && !ec; i.increment(ec)) {
             auto path = i->path();
-            if (_wcsicmp(path.extension().c_str(), L".json") || !safe(path) || !i->is_regular_file(ec))
+            if (!acceptEntry(path, [&](std::error_code &entryEc) { return i->is_regular_file(entryEc); }))
                 continue;
             if (next.size() >= 32) {
                 overflow = true;

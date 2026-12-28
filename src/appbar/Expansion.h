@@ -37,12 +37,16 @@ class Expansion final
         if (msg == WM_NCDESTROY) {
             RemoveWindowSubclass(h, proc, id);
             self->window = nullptr;
+            if (auto fn = disconnect)
+                fn(static_cast<IRawElementProviderSimple *>(self));
             self->Release();
         }
         return DefSubclassProc(h, msg, w, l);
     }
 
   public:
+    using DisconnectFn = HRESULT(WINAPI *)(IRawElementProviderSimple *);
+    inline static DisconnectFn disconnect = &UiaDisconnectProvider;
     Expansion(HWND h, bool state) : window(h), open(state) {}
     static void attach(HWND h, bool state) {
         auto provider = Microsoft::WRL::Make<Expansion>(h, state);

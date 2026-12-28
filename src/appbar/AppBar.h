@@ -27,7 +27,7 @@ class AppBar {
     APPBARDATA data{sizeof(APPBARDATA)};
     Shell shell;
     Place place;
-    bool registered = false, busy = false;
+    bool registered = false, busy = false, fullscreen = false;
     HMONITOR reservedMonitor{};
     Layer current = Layer::Normal;
 
@@ -53,12 +53,23 @@ class AppBar {
     AppBar &operator=(const AppBar &) = delete;
     ~AppBar() { remove(); }
     void remove() {
+        fullscreen = false;
         if (registered) {
             registered = false;
             shell(ABM_REMOVE, &data);
         }
     }
-    void explorerRestarted() { registered = false; }
+    void explorerRestarted() {
+        registered = false;
+        fullscreen = false;
+    }
+    bool fullscreenApp() const { return fullscreen; }
+    bool setFullscreen(bool active) {
+        if (fullscreen == active)
+            return false;
+        fullscreen = active;
+        return true;
+    }
     Layer layer() const { return current; }
     bool reserve(RECT monitor, int height, Layer layer, HMONITOR target = nullptr) {
         if (busy || height <= 0 || monitor.bottom - monitor.top < height)

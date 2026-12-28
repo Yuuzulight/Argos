@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 #include <filesystem>
 #include <algorithm>
+#include <new>
 
 namespace mixer {
 using Microsoft::WRL::ComPtr;
@@ -152,21 +153,24 @@ struct Binding {
     ComPtr<IAudioEndpointVolume> master;
     std::map<S, ComPtr<IAudioSessionControl2>> sessions;
     S endpoint;
+    bool masterRegistered = false, creationRegistered = false;
     ~Binding() {
         reset();
-        if (devices)
+        if (devices && sink)
             devices->UnregisterEndpointNotificationCallback(sink.Get());
     }
     void reset() {
-        if (manager && creation)
+        if (manager && creation && creationRegistered)
             manager->UnregisterSessionNotification(creation.Get());
+        creationRegistered = false;
         creation.Reset();
         for (auto &[id, c] : sessions)
             c->UnregisterAudioSessionNotification(sink.Get());
         sessions.clear();
         manager.Reset();
-        if (master)
+        if (master && masterRegistered)
             master->UnregisterControlChangeNotify(sink.Get());
+        masterRegistered = false;
         master.Reset();
         endpoint.clear();
     }
@@ -195,54 +199,73 @@ struct Binding {
     }
     void retry() {
         reset();
-        if (devices)
+        if (devices && sink)
             devices->UnregisterEndpointNotificationCallback(sink.Get());
         devices.Reset();
     }
     Snapshot query() {
         Snapshot s;
         s.error = L"Audio service unavailable. Retry.";
+        if (!sink || !sink->event) {
+            reset();
+            return s;
+        }
         if (!devices) {
             if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                        IID_PPV_ARGS(&devices))))
+                                        IID_PPV_ARGS(&devices)))) {
+                reset();
                 return s;
+            }
             if (FAILED(devices->RegisterEndpointNotificationCallback(sink.Get()))) {
                 devices.Reset();
+                reset();
                 return s;
             }
         }
         ComPtr<IMMDeviceCollection> list;
         UINT count{};
-        if (FAILED(devices->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &list)) ||
-            FAILED(list->GetCount(&count)))
+        if (FAILED(devices->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &list)) || !list ||
+            FAILED(list->GetCount(&count))) {
+            reset();
             return s;
+        }
         for (UINT i = 0; i < count; i++) {
             ComPtr<IMMDevice> item;
-            if (SUCCEEDED(list->Item(i, &item)))
-                s.outputs[identity(item.Get())] = friendly(item.Get());
+            if (SUCCEEDED(list->Item(i, &item)) && item) {
+                auto outId = identity(item.Get());
+                if (!outId.empty())
+                    s.outputs[std::move(outId)] = friendly(item.Get());
+            }
         }
         ComPtr<IMMDevice> d;
         HRESULT result = devices->GetDefaultAudioEndpoint(eRender, eMultimedia, &d);
-        if (FAILED(result)) {
+        if (FAILED(result) || !d) {
             reset();
             if (result == E_NOTFOUND)
                 s.error = L"No default output device. Retry.";
             return s;
         }
         auto id = identity(d.Get());
-        if (id.empty())
+        if (id.empty()) {
+            reset();
             return s;
+        }
         if (id != endpoint) {
             reset();
-            creation.Attach(new Sink(sink->event));
-            if (!creation->event ||
-                FAILED(d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, &master)) ||
-                FAILED(master->RegisterControlChangeNotify(sink.Get())) ||
-                FAILED(d->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, &manager)) ||
-                FAILED(manager->RegisterSessionNotification(creation.Get()))) {
+            creation.Attach(new (std::nothrow) Sink(sink->event));
+            if (!creation || !creation->event ||
+                FAILED(d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, &master)) || !master ||
+                FAILED(master->RegisterControlChangeNotify(sink.Get()))) {
                 reset();
                 return s;
             }
+            masterRegistered = true;
+            if (FAILED(d->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, &manager)) ||
+                !manager || FAILED(manager->RegisterSessionNotification(creation.Get()))) {
+                reset();
+                return s;
+            }
+            creationRegistered = true;
             endpoint = id;
         }
         Channel main{L"", L"", L"Master"};
@@ -250,7 +273,7 @@ struct Binding {
         ComPtr<IAudioSessionEnumerator> all;
         int n{};
         if (FAILED(master->GetMute(&mute)) || FAILED(master->GetMasterVolumeLevelScalar(&main.scalar)) ||
-            FAILED(manager->GetSessionEnumerator(&all)) || FAILED(all->GetCount(&n))) {
+            FAILED(manager->GetSessionEnumerator(&all)) || !all || FAILED(all->GetCount(&n))) {
             reset();
             return s;
         }
@@ -306,18 +329,19 @@ struct Binding {
 };
 } // namespace
 void Worker::start(HWND h, UINT generation) {
-    stopping = false;
-    refresh = false;
-    latest = {};
-    partialFailure = false;
-    requests.clear();
-    thread = std::thread([this, h, generation] {
+    if (thread.joinable())
+        stop();
+    state = std::make_shared<State>();
+    auto shared = state;
+    thread = std::thread([shared, h, generation] {
+        FinishGuard done{shared};
         auto post = [&](Snapshot s) {
             {
-                std::lock_guard<std::mutex> l(lock);
-                latest = std::move(s);
+                std::lock_guard<std::mutex> l(shared->lock);
+                shared->latest = std::move(s);
             }
-            PostMessageW(h, updated, generation, 0);
+            if (h && !shared->abandoned.load())
+                PostMessageW(h, updated, generation, 0);
         };
         if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
             Snapshot s;
@@ -327,8 +351,14 @@ void Worker::start(HWND h, UINT generation) {
         }
         {
             Binding b;
-            b.sink.Attach(new Sink);
-            run(h, generation, b, b.sink->event);
+            b.sink.Attach(new (std::nothrow) Sink);
+            if (!b.sink || !b.sink->event) {
+                Snapshot s;
+                s.error = L"Audio service unavailable";
+                post(s);
+            } else {
+                run(*shared, h, generation, b, b.sink->event);
+            }
         }
         CoUninitialize();
     });
