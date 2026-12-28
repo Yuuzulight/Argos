@@ -67,27 +67,42 @@ struct HostWindow {
     HostWindow &operator=(const HostWindow &) = delete;
 };
 
+struct ComApartment {
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    ~ComApartment() {
+        if (SUCCEEDED(hr))
+            CoUninitialize();
+    }
+};
+
 struct DisconnectSpy {
     inline static DisconnectSpy *active = nullptr;
     controls::Expansion::DisconnectFn previous = controls::Expansion::disconnect;
     std::vector<IRawElementProviderSimple *> disconnected;
     bool allDetachedBeforeDisconnect = true;
     bool allDisconnectsSucceeded = true;
+    HRESULT lastDisconnectHr = S_OK;
+    HRESULT lastDetachHr = UIA_E_ELEMENTNOTAVAILABLE;
 
     static HRESULT WINAPI intercept(IRawElementProviderSimple *provider) {
         if (active) {
             active->disconnected.push_back(provider);
             Microsoft::WRL::ComPtr<IExpandCollapseProvider> expand;
             ExpandCollapseState state{};
-            if (!provider ||
-                FAILED(provider->QueryInterface(__uuidof(IExpandCollapseProvider),
-                                                reinterpret_cast<void **>(expand.GetAddressOf()))) ||
-                !expand || expand->get_ExpandCollapseState(&state) != UIA_E_ELEMENTNOTAVAILABLE)
+            HRESULT qiHr = provider ? provider->QueryInterface(__uuidof(IExpandCollapseProvider),
+                                                               reinterpret_cast<void **>(expand.GetAddressOf()))
+                                    : E_POINTER;
+            HRESULT stateHr = (SUCCEEDED(qiHr) && expand) ? expand->get_ExpandCollapseState(&state) : qiHr;
+            if (stateHr != UIA_E_ELEMENTNOTAVAILABLE) {
                 active->allDetachedBeforeDisconnect = false;
+                active->lastDetachHr = stateHr;
+            }
         }
         HRESULT hr = UiaDisconnectProvider(provider);
-        if (active && FAILED(hr))
+        if (active && FAILED(hr)) {
             active->allDisconnectsSucceeded = false;
+            active->lastDisconnectHr = hr;
+        }
         return hr;
     }
 
@@ -175,7 +190,7 @@ void statusTests() {
         f.seen.insert(source.alerts[0].key);
     CHECK(f.title(t) == L"Limit reached");
     f.sources[L"codex"] = parse(replace("needs-you", "done", replace("review-17", "next")));
-    CHECK(f.title(t) == L"✓ Done" && f.title(t + 900) == L"AI unavailable");
+    CHECK(f.title(t) == L"\u2713 Done" && f.title(t + 900) == L"AI unavailable");
 }
 
 void fileTests() {
@@ -478,6 +493,8 @@ void expansionTest(controls::Panel &p, const S &key, DisconnectSpy &spy) {
     while (PeekMessageW(&message, p.window, WM_APP, WM_APP + 400, PM_REMOVE))
         DispatchMessageW(&message);
     CHECK(provider->Expand() == UIA_E_ELEMENTNOTAVAILABLE);
+    Microsoft::WRL::ComPtr<IRawElementProviderSimple> host;
+    CHECK(provider->get_HostRawElementProvider(&host) == UIA_E_ELEMENTNOTAVAILABLE && !host);
     CHECK(spy.saw(static_cast<IRawElementProviderSimple *>(provider.Get())));
     auto expanded = find();
     CHECK(expanded && expanded->get_ExpandCollapseState(&state) == S_OK &&
@@ -487,7 +504,14 @@ void expansionTest(controls::Panel &p, const S &key, DisconnectSpy &spy) {
         DispatchMessageW(&message);
     CHECK(spy.saw(static_cast<IRawElementProviderSimple *>(expanded.Get())));
     CHECK(find()->get_ExpandCollapseState(&state) == S_OK && state == ExpandCollapseState_Collapsed);
-    CHECK(spy.allDetachedBeforeDisconnect && spy.allDisconnectsSucceeded);
+    if (!spy.allDetachedBeforeDisconnect || !spy.allDisconnectsSucceeded) {
+        std::cerr << "DisconnectSpy failure: detached=" << spy.allDetachedBeforeDisconnect
+                  << " detachHr=0x" << std::hex << unsigned(spy.lastDetachHr)
+                  << " succeeded=" << spy.allDisconnectsSucceeded
+                  << " disconnectHr=0x" << unsigned(spy.lastDisconnectHr) << std::dec << "\n";
+    }
+    CHECK(spy.allDetachedBeforeDisconnect);
+    CHECK(spy.allDisconnectsSucceeded);
 }
 
 static HWND visibleButton;
@@ -526,7 +550,14 @@ void hiddenTest() {
     p.close();
     p.close();
     CHECK(spy.saw(static_cast<IRawElementProviderSimple *>(finalDone.Get())));
-    CHECK(spy.allDetachedBeforeDisconnect && spy.allDisconnectsSucceeded);
+    if (!spy.allDetachedBeforeDisconnect || !spy.allDisconnectsSucceeded) {
+        std::cerr << "DisconnectSpy failure: detached=" << spy.allDetachedBeforeDisconnect
+                  << " detachHr=0x" << std::hex << unsigned(spy.lastDetachHr)
+                  << " succeeded=" << spy.allDisconnectsSucceeded
+                  << " disconnectHr=0x" << unsigned(spy.lastDisconnectHr) << std::dec << "\n";
+    }
+    CHECK(spy.allDetachedBeforeDisconnect);
+    CHECK(spy.allDisconnectsSucceeded);
     CHECK(!IsWindow(original) && !IsWindow(child) && !p.font && !p.surface && p.rows.empty());
     p.prepare(true);
     CHECK(p.window && !p.worker && gen != p.generation);
@@ -620,10 +651,18 @@ void hiddenTest() {
     CHECK(finalExpand != nullptr);
     p.close();
     CHECK(spy.saw(static_cast<IRawElementProviderSimple *>(finalExpand.Get())));
-    CHECK(spy.allDetachedBeforeDisconnect && spy.allDisconnectsSucceeded);
+    if (!spy.allDetachedBeforeDisconnect || !spy.allDisconnectsSucceeded) {
+        std::cerr << "DisconnectSpy failure: detached=" << spy.allDetachedBeforeDisconnect
+                  << " detachHr=0x" << std::hex << unsigned(spy.lastDetachHr)
+                  << " succeeded=" << spy.allDisconnectsSucceeded
+                  << " disconnectHr=0x" << unsigned(spy.lastDisconnectHr) << std::dec << "\n";
+    }
+    CHECK(spy.allDetachedBeforeDisconnect);
+    CHECK(spy.allDisconnectsSucceeded);
 }
 
 int main() {
+    ComApartment com;
     try {
         statusTests();
         fileTests();

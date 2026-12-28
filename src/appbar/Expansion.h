@@ -16,10 +16,11 @@ class Expansion final
     inline static std::atomic<WPARAM> serial{};
     const WPARAM ticket = ++serial;
     std::atomic<HWND> window;
+    std::atomic<bool> detached{false};
     const bool open;
     HRESULT request(bool desired) {
         auto h = window.load();
-        if (!h)
+        if (detached.load() || !h)
             return UIA_E_ELEMENTNOTAVAILABLE;
         if (desired == open)
             return S_OK;
@@ -36,9 +37,10 @@ class Expansion final
         }
         if (msg == WM_NCDESTROY) {
             RemoveWindowSubclass(h, proc, id);
-            self->window = nullptr;
+            self->detached = true;
             if (auto fn = disconnect)
                 fn(static_cast<IRawElementProviderSimple *>(self));
+            self->window = nullptr;
             self->Release();
         }
         return DefSubclassProc(h, msg, w, l);
@@ -74,7 +76,7 @@ class Expansion final
         if (!out)
             return E_POINTER;
         *out = nullptr;
-        if (!window)
+        if (detached.load() || !window)
             return UIA_E_ELEMENTNOTAVAILABLE;
         if (id == UIA_ExpandCollapsePatternId)
             *out = static_cast<IExpandCollapseProvider *>(this);
@@ -88,7 +90,7 @@ class Expansion final
         if (!out)
             return E_POINTER;
         VariantInit(out);
-        if (!window)
+        if (detached.load() || !window)
             return UIA_E_ELEMENTNOTAVAILABLE;
         if (id == UIA_ControlTypePropertyId || id == UIA_ExpandCollapseExpandCollapseStatePropertyId) {
             out->vt = VT_I4;
@@ -104,7 +106,7 @@ class Expansion final
     HRESULT STDMETHODCALLTYPE get_ExpandCollapseState(ExpandCollapseState *out) override {
         if (!out)
             return E_POINTER;
-        if (!window)
+        if (detached.load() || !window)
             return UIA_E_ELEMENTNOTAVAILABLE;
         *out = open ? ExpandCollapseState_Expanded : ExpandCollapseState_Collapsed;
         return S_OK;
