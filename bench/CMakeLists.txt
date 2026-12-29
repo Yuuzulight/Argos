@@ -6,7 +6,7 @@ set(ARGOS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "Argos checkout under
 add_executable(transient_bench bench.cpp)
 target_include_directories(transient_bench PRIVATE "${ARGOS_ROOT}/src")
 target_compile_definitions(transient_bench PRIVATE NOMINMAX UNICODE _UNICODE)
-target_link_libraries(transient_bench PRIVATE d2d1 dwrite psapi)
+target_link_libraries(transient_bench PRIVATE d3d11 d2d1 dwrite psapi)
 if(EXISTS "${ARGOS_ROOT}/src/Transient.h")
   target_compile_definitions(transient_bench PRIVATE HAS_RELEASE)
 endif()

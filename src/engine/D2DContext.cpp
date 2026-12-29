@@ -1,6 +1,26 @@
 #include "engine/D2DContext.h"
 
+#include "engine/WidgetGpu.h"
+#include <new>
+
 using namespace argos;
+
+void D2DContext::ConfigureWidget() {
+    wchar_t option[4]{};
+    if (GetEnvironmentVariableW(L"ARGOS_WIDGET_RENDERER", option, 4) == 3 &&
+        RequestHardware(option, GetSystemMetrics(SM_REMOTESESSION) != 0))
+        m_gpu.reset(new (std::nothrow) WidgetGpu);
+}
+
+void D2DContext::DisableGpu() {
+    m_gpu.reset();
+    OutputDebugStringW(L"Argos widget switched to software rendering.\n");
+}
+
+void D2DContext::ResizeGpu() {
+    if (m_gpu && !m_gpu->Resize(m_d2dFactory.Get(), m_widthPx, m_heightPx, float(m_dpi)))
+        DisableGpu();
+}
 
 D2DContext::D2DContext() {
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) {
@@ -51,6 +71,7 @@ bool D2DContext::Resize(int widthPx, int heightPx, UINT dpi) {
         // target's DPI in sync regardless.
         m_dcRenderTarget->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
         m_dpi = dpi;
+        ResizeGpu();
         m_ready = true;
         return true;
     }
@@ -95,11 +116,13 @@ bool D2DContext::Resize(int widthPx, int heightPx, UINT dpi) {
     m_dpi = dpi;
     m_widthPx = widthPx;
     m_heightPx = heightPx;
+    ResizeGpu();
     m_ready = true;
     return true;
 }
 
 ID2D1RenderTarget* D2DContext::Target() const {
+    if (m_gpu) return m_gpu->Target();
     if (m_hwndRenderTarget) return m_hwndRenderTarget.Get();
     return m_dcRenderTarget.Get();
 }
@@ -108,6 +131,8 @@ void D2DContext::BeginDraw(const D2D1_COLOR_F& clearColor) {
     if (!IsReady()) {
         return;
     }
+    if (m_gpu && GetSystemMetrics(SM_REMOTESESSION)) DisableGpu();
+    m_drawFailed = false;
     Target()->BeginDraw();
     Target()->Clear(clearColor);
 }
@@ -116,7 +141,7 @@ bool D2DContext::EndDrawAndPresent(HWND hwnd, int screenX, int screenY) {
     if (!IsReady()) {
         return false;
     }
-    if (FAILED(m_dcRenderTarget->EndDraw())) {
+    if (FAILED(Target()->EndDraw()) || (m_gpu && (m_drawFailed || !m_gpu->Readback(m_dibPixels)))) {
         return false;
     }
 
@@ -176,7 +201,8 @@ void D2DContext::EndDraw() {
 
 void D2DContext::FillRoundedRect(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color) {
     ComPtr<ID2D1SolidColorBrush> brush;
-    Target()->CreateSolidColorBrush(color, brush.GetAddressOf());
+    if (FAILED(Target()->CreateSolidColorBrush(color, brush.GetAddressOf())))
+        return ResourceFailed();
     D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, radius, radius);
     Target()->FillRoundedRectangle(rr, brush.Get());
 }
@@ -194,7 +220,8 @@ void D2DContext::FillBar(const D2D1_RECT_F& bounds, float fraction, const D2D1_C
 void D2DContext::DrawText(const D2D1_RECT_F& layoutRect, const wchar_t* text, IDWriteTextFormat* format,
                            const D2D1_COLOR_F& color) {
     ComPtr<ID2D1SolidColorBrush> brush;
-    Target()->CreateSolidColorBrush(color, brush.GetAddressOf());
+    if (FAILED(Target()->CreateSolidColorBrush(color, brush.GetAddressOf())))
+        return ResourceFailed();
     Target()->DrawText(text, static_cast<UINT32>(wcslen(text)), format, layoutRect, brush.Get());
 }
 
