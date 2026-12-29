@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <memory>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -72,7 +73,16 @@ public:
         return metrics;
     }
     ID2D1RenderTarget* DrawingTarget() const { return Target(); }
+    bool UsingGpu() const { return bool(m_gpu); }
+    void ResourceFailed() { m_drawFailed = true; }
+
 private:
+    friend class LayeredWindow;
+    void ConfigureWidget();
+    void DisableGpu();
+    void ResizeGpu();
+    std::unique_ptr<class WidgetGpu> m_gpu;
+    bool m_drawFailed = false;
     ComPtr<ID2D1Factory> m_d2dFactory;
     ComPtr<IDWriteFactory> m_dwriteFactory;
     ComPtr<ID2D1DCRenderTarget> m_dcRenderTarget;

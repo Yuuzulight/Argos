@@ -1,5 +1,7 @@
 #include "engine/LayeredWindow.h"
 
+#include "engine/WidgetRender.h"
+
 using namespace argos;
 
 namespace {
@@ -20,7 +22,9 @@ void RegisterClassOnce() {
 }
 }
 
-LayeredWindow::LayeredWindow() = default;
+LayeredWindow::LayeredWindow() {
+    m_context.ConfigureWidget();
+}
 
 LayeredWindow::~LayeredWindow() {
     Destroy();
@@ -78,21 +82,23 @@ void LayeredWindow::Destroy() {
     }
 }
 
-void LayeredWindow::Render() {
-    if (!m_hwnd) return;
+bool LayeredWindow::Render() {
+    if (!m_hwnd) return false;
     // If the last Resize() failed, m_context may hold a render target
     // bound to torn-down resources -- never reach OnPaint()/the drawing
     // primitives in that state.
-    if (!m_context.IsReady()) return;
+    if (!m_context.IsReady()) return false;
     // OnPaint() works in DIPs (device-independent pixels), matching
     // Direct2D's own coordinate system once the render target's DPI is
     // set -- convert from the window's physical pixel size using the
     // same formula Windows itself uses for DPI scaling.
     float dipWidth = m_widthPx * 96.0f / static_cast<float>(m_dpi);
     float dipHeight = m_heightPx * 96.0f / static_cast<float>(m_dpi);
-    m_context.BeginDraw();
-    OnPaint(m_context, dipWidth, dipHeight);
-    m_context.EndDrawAndPresent(m_hwnd, m_screenX, m_screenY);
+    return PresentWidget(m_context.UsingGpu(), [&] {
+        m_context.BeginDraw();
+        OnPaint(m_context, dipWidth, dipHeight);
+        return m_context.EndDrawAndPresent(m_hwnd, m_screenX, m_screenY);
+    }, [&] { m_context.DisableGpu(); });
 }
 
 void LayeredWindow::SetClickThrough(bool enabled) {

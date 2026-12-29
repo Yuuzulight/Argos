@@ -41,7 +41,7 @@ class Visual final : public Meter
             return;
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
         if (FAILED(target->CreateSolidColorBrush(fill, &brush)))
-            return;
+            return ctx.ResourceFailed();
         if (card)
         {
             auto box = D2D1::RoundedRect(rect, radius, radius);
@@ -78,7 +78,7 @@ class Visual final : public Meter
         Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
         Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
         if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink)))
-            return;
+            return ctx.ResourceFailed();
         if (arc)
         {
             float angle = fraction * 6.283185307f;
@@ -103,5 +103,7 @@ class Visual final : public Meter
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         if (SUCCEEDED(sink->Close()))
             target->DrawGeometry(path.Get(), brush.Get(), stroke);
+        else
+            ctx.ResourceFailed();
     }
 };

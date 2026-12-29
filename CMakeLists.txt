@@ -20,7 +20,7 @@ add_library(argos_engine STATIC
 )
 target_include_directories(argos_engine PUBLIC src)
 target_compile_definitions(argos_engine PUBLIC UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(argos_engine PUBLIC d2d1 dwrite gdi32 user32 shcore)
+target_link_libraries(argos_engine PUBLIC d3d11 d2d1 dwrite gdi32 user32 shcore)
 
 add_executable(argos_engine_demo WIN32
     src/demo/main.cpp
@@ -177,3 +177,15 @@ target_link_libraries(argos_tiling_test PRIVATE argos_skin)
 argos_logic_test(argos_shell_test src/appbar/ShellTest.cpp)
 argos_logic_test(argos_recovery_test src/appbar/RecoveryTest.cpp)
 argos_logic_test(argos_transient_test src/TransientTest.cpp)
+
+argos_logic_test(argos_widget_render_test src/engine/WidgetRenderTest.cpp)
+add_executable(argos_widget_bench bench/WidgetBench.cpp)
+target_link_libraries(argos_widget_bench PRIVATE argos_engine psapi)
+add_executable(argos_manager_smoke bench/ManagerSmoke.cpp)
+target_link_libraries(argos_manager_smoke PRIVATE argos_engine)
+foreach(mode IN ITEMS software gpu)
+  add_test(NAME argos_manager_smoke_${mode}
+           COMMAND argos_manager_smoke $<TARGET_FILE:argos_manager> "${CMAKE_CURRENT_BINARY_DIR}/skins")
+  set_tests_properties(argos_manager_smoke_${mode} PROPERTIES
+      ENVIRONMENT "ARGOS_WIDGET_RENDERER=${mode}" RUN_SERIAL TRUE TIMEOUT 25)
+endforeach()

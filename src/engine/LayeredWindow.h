@@ -28,7 +28,7 @@ public:
     D2DContext& Context() { return m_context; }
 
     // Calls OnPaint, then presents via UpdateLayeredWindow.
-    void Render();
+    bool Render();
 
     bool positionLocked = false;
     void SetClickThrough(bool enabled);
