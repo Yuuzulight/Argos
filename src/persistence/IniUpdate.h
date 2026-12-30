@@ -26,7 +26,10 @@ inline std::optional<std::string> UpdateIni(const std::string& original,
         return values;
     };
     std::set<int> skip;
-    std::map<int, std::string> insert;
+    std::map<int, std::string> insert, replacements;
+    const auto firstLF = original.find('\n', original.find('['));
+    const char* newline = firstLF != std::string::npos && firstLF && original[firstLF - 1] == '\r'
+                            ? "\r\n" : "\n";
     for (const auto& section : old.sections) {
         auto source = disk.FindSection(section.name);
         if (!source) return std::nullopt;
@@ -41,13 +44,27 @@ inline std::optional<std::string> UpdateIni(const std::string& original,
         for (const auto& entry : was) now.try_emplace(entry.first);
         for (const auto& [key, values] : now) {
             if (was[key] == values) continue;
+            // Keep each edited row in place, preserving indentation,
+            // spacing, its actual terminator and a missing final newline.
+            if (!values.empty() && values.size() == was[key].size() && source->Find(key)) {
+                size_t index = 0;
+                for (size_t i = 0; i < source->entries.size(); ++i) {
+                    if (source->entries[i].first != key) continue;
+                    if (index >= values.size()) return std::nullopt;
+                    if (values[index] != was[key][index])
+                        replacements[source->lines[i]] = values[index];
+                    ++index;
+                }
+                if (index != values.size()) return std::nullopt;
+                continue;
+            }
             int line = source->header + 1;
             for (size_t i = 0; i < source->entries.size(); ++i) {
                 if (source->entries[i].first != key) continue;
                 line = source->lines[i];
                 skip.insert(line);
             }
-            for (const auto& value : values) insert[line] += key + "=" + value + "\n";
+            for (const auto& value : values) insert[line] += key + "=" + value + newline;
         }
     }
 
@@ -55,12 +72,20 @@ inline std::optional<std::string> UpdateIni(const std::string& original,
     std::istringstream input(original);
     int number = 1;
     auto append = [&](const std::string& text) {
-        if (!result.empty() && result.back() != '\n') result += '\n';
+        if (!result.empty() && result.back() != '\n') result += newline;
         result += text;
     };
     while (std::getline(input, line)) {
         if (insert.count(number)) append(insert.at(number));
         if (!skip.count(number)) {
+            if (auto it = replacements.find(number); it != replacements.end()) {
+                auto eq = line.find('=');
+                if (eq == line.npos) return std::nullopt;
+                auto begin = line.find_first_not_of(" \t\r", eq + 1);
+                if (begin == line.npos) return std::nullopt;
+                auto end = line.find_last_not_of(" \t\r") + 1;
+                line.replace(begin, end - begin, it->second);
+            }
             result += line;
             if (!input.eof()) result += '\n';
         }
@@ -69,8 +94,8 @@ inline std::optional<std::string> UpdateIni(const std::string& original,
     if (insert.count(number)) append(insert.at(number));
     for (const auto& section : next.sections) {
         if (old.FindSection(section.name)) continue;
-        append("[" + section.name + "]\n");
-        for (const auto& [key, value] : section.entries) result += key + "=" + value + "\n";
+        append("[" + section.name + "]" + newline);
+        for (const auto& [key, value] : section.entries) result += key + "=" + value + newline;
     }
     if (!ParseIni(result, 1024).Ok()) return std::nullopt;
     return result;

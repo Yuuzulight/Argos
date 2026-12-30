@@ -3,6 +3,7 @@
 #include "persistence/State.h"
 #include "persistence/SeedSkins.h"
 #include <cassert>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <shlobj.h>
@@ -176,7 +177,13 @@ static void HostedSmoke(const fs::path& install) {
     assert(Launch(install, Startup::Edit));
     expected.replace(expected.find("Theme=2"), 7, "Theme=1");
     auto verify = [&] {
-        assert(ReadFixture(settings) == expected);
+        auto actual = ReadFixture(settings);
+        if (actual != expected) {
+            auto diff = std::mismatch(expected.begin(), expected.end(), actual.begin(), actual.end());
+            std::cerr << "Settings size " << actual.size() << ", expected " << expected.size()
+                      << ", first mismatch at byte " << (diff.first - expected.begin()) << std::endl;
+        }
+        assert(actual == expected);
         assert(ReadFixture(profile / "state.ini") == state && ReadFixture(clock) == customized);
         assert(ReadFixture(skins / "theme.ini") == ReadFixture(fixtures / "theme.ini"));
     };
