@@ -17,14 +17,13 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.number == 28 && github.event.pull_request.head.sha || github.sha }}
       - uses: ilammy/msvc-dev-cmd@a102174a2b586eec2ea151a69e6fd14404a8ce7c # v1.13.0
         with:
           arch: x64
       - name: CMake configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
-        run: cmake --build build -j 2 ${{ github.event.pull_request.number == 28 && '--target argos_upgrade_test' || '' }}
+        run: cmake --build build -j 2
       - name: Package portable ZIP
         working-directory: build
         run: cpack -G ZIP -C Release
@@ -33,7 +32,6 @@ jobs:
           ARGOS_TEST_PACKAGE_DIR: ${{ github.workspace }}/build
         run: ctest --test-dir build --no-tests=error -V -R '^argos_upgrade_test$'
       - name: Run remaining tests
-        if: github.event.pull_request.number != 28
         run: ctest --test-dir build --output-on-failure -j 1 -E '^argos_upgrade_test$'
       - name: Upload release candidate
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.2.0'

@@ -157,7 +157,6 @@ set(CPACK_PACKAGE_VENDOR "Mashiron Labs")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_FILE_NAME "Argos-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
-include(CPack)
 
 add_executable(argos_upgrade_test src/persistence/UpgradeTest.cpp src/persistence/State.cpp
     src/persistence/SeedSkins.cpp src/skin/IniParser.cpp)
@@ -169,6 +168,10 @@ add_test(NAME argos_upgrade_test COMMAND ${CMAKE_COMMAND}
     "-Dpackage=${CPACK_PACKAGE_FILE_NAME}" "-Dbinaries=$<TARGET_FILE_DIR:argos_manager>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/UpgradeTest.cmake")
 set_tests_properties(argos_upgrade_test PROPERTIES RUN_SERIAL TRUE TIMEOUT 100)
+
+# CPack can change CPACK_PACKAGE_FILE_NAME to the source package stem.
+# Register the binary ZIP check above before including it.
+include(CPack)
 
 function(argos_logic_test name source)
   add_executable(${name} ${source} ${ARGN})
