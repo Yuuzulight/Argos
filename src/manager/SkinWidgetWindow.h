@@ -3,6 +3,7 @@
 #include "engine/LayeredWindow.h"
 #include "skin/Skin.h"
 #include <cmath>
+#include <optional>
 #include <windowsx.h>
 
 namespace argos
@@ -94,6 +95,7 @@ class SkinWidgetWindow : public LayeredWindow
     }
 
   public:
+    std::optional<POINT> restoredAt;
     std::function<POINT(POINT)> snap;
     POINT DragPosition(POINT p) override
     {

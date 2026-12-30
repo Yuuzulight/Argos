@@ -1,6 +1,7 @@
 #pragma once
 #include "measures/TilingIpc.h"
-#include "skin/IniParser.h"
+#include "persistence/IniFile.h"
+#include "persistence/IniUpdate.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -55,51 +56,6 @@ class ManagerV2Model
 {
     ManagerPreferences saved, preview;
     std::optional<std::string> baseline;
-    struct Snapshot
-    {
-        HANDLE handle = INVALID_HANDLE_VALUE;
-        std::optional<std::string> bytes;
-        ~Snapshot()
-        {
-            close();
-        }
-        void close()
-        {
-            if (handle != INVALID_HANDLE_VALUE)
-                CloseHandle(handle);
-            handle = INVALID_HANDLE_VALUE;
-        }
-        bool read(const std::filesystem::path &path)
-        {
-            handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                 OPEN_EXISTING, 0, nullptr);
-            if (handle == INVALID_HANDLE_VALUE)
-                return GetLastError() == ERROR_FILE_NOT_FOUND;
-            LARGE_INTEGER size{};
-            if (!GetFileSizeEx(handle, &size) || size.QuadPart < 0 || size.QuadPart > kMaxIniBytes)
-                return false;
-            bytes.emplace(size_t(size.QuadPart), 0);
-            DWORD n = 0;
-            return ReadFile(handle, bytes->data(), DWORD(bytes->size()), &n, nullptr) && n == bytes->size();
-        }
-    };
-    bool unchanged(Snapshot &disk, const std::filesystem::path &path)
-    {
-        if (!disk.read(path))
-            return fail(0, L"settings.ini", L"Cannot verify settings file. Check size and access.", L"Settings");
-        if (disk.bytes)
-        {
-            ManagerV2Model check;
-            if (!check.parse(*disk.bytes))
-            {
-                error = check.error;
-                return false;
-            }
-        }
-        if (disk.bytes != baseline)
-            return fail(0, L"settings.ini", L"Settings changed outside Argos. Restart to reload.", L"Settings");
-        return true;
-    }
     std::optional<std::pair<size_t, Game>> removed;
     std::optional<ErrorStrip> error;
     static bool valid(const ManagerPreferences &p, const std::wstring &n)
@@ -194,10 +150,9 @@ class ManagerV2Model
         error.reset();
         removed.reset();
     }
-    bool apply(std::filesystem::path path)
+  private:
+    static std::optional<std::string> encode(const ManagerPreferences& preview)
     {
-        if (error)
-            return false;
         std::wostringstream s;
         s << L"[Appearance]\nTheme=" << preview.theme << L"\nScale=" << preview.scale << L"\nTint=" << preview.tint
           << L"\n[Layout]\nProfile=" << preview.profile << L"\nWorkspaceBackend="
@@ -210,86 +165,88 @@ class ManagerV2Model
         std::string bytes(data.size() * 4, 0);
         int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.data(), int(data.size()), bytes.data(),
                                         int(bytes.size()), nullptr, nullptr);
-        auto tmp = path.wstring() + L".tmp";
-        HANDLE file = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-        DWORD written = 0;
-        if (file != INVALID_HANDLE_VALUE)
-        {
-            bool ok = count && WriteFile(file, bytes.data(), count, &written, nullptr) && written == DWORD(count) &&
-                      FlushFileBuffers(file);
-            CloseHandle(file);
-            Snapshot disk;
-            if (ok && !unchanged(disk, path))
-            {
-                DeleteFileW(tmp.c_str());
+        if (!count) return std::nullopt;
+        bytes.resize(count);
+        return bytes;
+    }
+
+  public:
+    bool apply(const std::filesystem::path& path)
+    {
+        if (error) return false;
+        std::optional<std::string> disk;
+        if (!ReadIniFile(path, disk))
+            return fail(0, L"settings.ini", L"Cannot verify settings file. Check size and access.", L"Settings");
+        if (disk) {
+            ManagerV2Model check;
+            if (!check.parse(*disk)) {
+                error = check.error;
                 return false;
             }
-            // Windows can reject replacement while the destination is open.
-            disk.close();
-            DWORD flags = MOVEFILE_WRITE_THROUGH | (baseline ? MOVEFILE_REPLACE_EXISTING : 0);
-            if (ok && MoveFileExW(tmp.c_str(), path.c_str(), flags))
-            {
-                bytes.resize(count);
-                baseline = std::move(bytes);
-                saved = preview;
-                removed.reset();
-                return true;
-            }
-            DeleteFileW(tmp.c_str());
         }
-        return fail(0, L"settings.ini", L"Cannot save. Check folder access and revert.", L"Settings");
+        if (disk != baseline)
+            return fail(0, L"settings.ini", L"Settings changed outside Argos. Restart to reload.", L"Settings");
+        auto before = encode(saved);
+        auto bytes = encode(preview);
+        if (baseline && before && bytes) bytes = UpdateIni(*baseline, *before, *bytes);
+        if (!before || !bytes || (bytes != baseline && !PublishIni(path, baseline, *bytes)))
+            return fail(0, L"settings.ini", L"Cannot save. Check folder access and revert.", L"Settings");
+        baseline = std::move(bytes);
+        saved = preview;
+        removed.reset();
+        return true;
     }
     bool load(const std::filesystem::path &path)
     {
-        Snapshot disk;
-        if (!disk.read(path) || !disk.bytes)
+        std::optional<std::string> disk;
+        if (!ReadIniFile(path, disk) || !disk)
             return fail(0, L"settings.ini", L"Cannot read settings file", L"Settings");
-        return parse(*disk.bytes);
+        return parse(*disk);
     }
 
   private:
     bool parse(const std::string &bytes)
     {
-        auto ini = ParseIni(bytes, 3);
+        auto ini = ParseIni(bytes, 1024);
         auto bad = [&](int line) { return fail(line, L"settings.ini", L"Check the settings file", L"Settings"); };
-        if (bytes.find('\0') != bytes.npos || !ini.Ok() || ini.sections.size() != 3)
+        if (bytes.find('\0') != bytes.npos || !ini.Ok())
             return bad(ini.error ? ini.error->line : 0);
         auto a = ini.FindSection("Appearance"), l = ini.FindSection("Layout"), g = ini.FindSection("Gaming");
-        if (!a || !l || !g || a->entries.size() != 3 || l->entries.empty())
+        if (!a || !l || !g || !UniqueFields(*a, {"Theme", "Scale", "Tint"}) ||
+            !UniqueFields(*l, {"Profile", "WorkspaceBackend", "replace_taskbar", "switcher_modifiers", "switcher_key"}))
             return bad(0);
         auto number = [](const std::string *v) {
             return v && !v->empty() && v->size() < 5 && v->find_first_not_of("0123456789") == v->npos ? std::stoi(*v)
                                                                                                       : -1;
         };
         ManagerV2Model next;
-        size_t expected = 1;
         if (auto value = l->Find("replace_taskbar")) {
-            ++expected;
             if (*value != "true" && *value != "false") return bad(l->lines.back());
             next.preview.replaceTaskbar = *value == "true";
         }
         if (auto value = l->Find("switcher_modifiers")) {
-            ++expected;
             int n = number(value);
             if (n < 1 || n > 15) return bad(l->lines.back());
             next.preview.modifiers = n;
         }
         if (auto value = l->Find("switcher_key")) {
-            ++expected;
             int n = number(value);
             if (n < 1 || n > 254) return bad(l->lines.back());
             next.preview.key = n;
         }
-        if (l->Find("WorkspaceBackend")) ++expected;
-        if (l->entries.size() != expected) return bad(0);
         if (l->Find("WorkspaceBackend"))
         {
             auto value = l->Find("WorkspaceBackend");
             if (!value || !tiling::backend(*value)) return bad(l->lines.back());
             next.preview.workspaceBackend = *value;
         }
-        if (!next.appearance(number(a->Find("Theme")), number(a->Find("Scale")), number(a->Find("Tint")),
-                             number(l->Find("Profile"))))
+        auto field = [&](const std::string* v, int fallback) { return v ? number(v) : fallback; };
+        if (auto tint = a->Find("Tint"); tint && (number(tint) < 97 || number(tint) > 100))
+            return fail(a->Line("Tint"), L"Appearance.Tint", L"97 to 100", L"Tint");
+        if (!next.appearance(field(a->Find("Theme"), next.preview.theme),
+                             field(a->Find("Scale"), next.preview.scale),
+                             field(a->Find("Tint"), next.preview.tint),
+                             field(l->Find("Profile"), next.preview.profile)))
         {
             error = next.error;
             auto section = error->target == L"Layout" ? l : a;
@@ -303,16 +260,18 @@ class ManagerV2Model
             }
             return false;
         }
-        for (auto &[key, v] : g->entries)
+        for (size_t i = 0; i < g->entries.size(); ++i)
         {
-            if (key != "App" || v.size() < 3 || v[1] != ',' || (v[0] != '0' && v[0] != '1'))
-                return bad(g->lines[next.preview.games.size()]);
+            const auto& [key, v] = g->entries[i];
+            if (key != "App") continue;
+            if (v.size() < 3 || v[1] != ',' || (v[0] != '0' && v[0] != '1'))
+                return bad(g->lines[i]);
             wchar_t name[256]{};
             int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, v.data() + 2, int(v.size() - 2), name, 255);
             if (!next.add(std::wstring(name, len)))
             {
                 error = next.error;
-                error->line = g->lines[next.preview.games.size()];
+                error->line = g->lines[i];
                 return false;
             }
             next.preview.games.back().enabled = v[0] == '1';

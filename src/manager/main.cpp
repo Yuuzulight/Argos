@@ -54,6 +54,15 @@ void CaptureWidgets() {
         auto it = g_activeWidgets.find(entry.iniPath);
         if (it == g_activeWidgets.end()) continue;
         auto& widget = *it->second;
+        auto& state = g_profile.widgets[entry.name];
+        state.enabled = true;
+        state.clickThrough = widget.IsClickThrough();
+        state.topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        state.locked = widget.positionLocked;
+        // Temporary placement on a different display is not a user move.
+        if (widget.restoredAt && widget.restoredAt->x == widget.ScreenX() &&
+            widget.restoredAt->y == widget.ScreenY()) continue;
+        widget.restoredAt.reset();
         POINT p{ widget.ScreenX(), widget.ScreenY() };
         int index = MonitorIndexAtPoint(g_monitors, p);
         if (index < 0) index = 0;
@@ -61,9 +70,9 @@ void CaptureWidgets() {
             p.x -= g_monitors[index].rect.left;
             p.y -= g_monitors[index].rect.top;
         }
-        bool topmost = (GetWindowLongPtrW(widget.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        g_profile.widgets[entry.name] = { true, index, static_cast<int>(p.x), static_cast<int>(p.y),
-                                widget.IsClickThrough(), topmost, widget.positionLocked };
+        state.monitor = index;
+        state.x = p.x;
+        state.y = p.y;
     }
 }
 
@@ -275,6 +284,8 @@ void SpawnWidget(SkinEntry& entry) {
     widget->SetSkin(std::move(loaded.skin),entry.name,g_manager->Handle());
     widget->editing = g_manager->panel.edit.enabled;
     widget->PlaceOnMonitor(g_monitors, monitorIndex, x, y);
+    if (saved != g_profile.widgets.end())
+        widget->restoredAt = POINT{widget->ScreenX(), widget->ScreenY()};
     widget->Render();
     widget->SetUpdateTimer(static_cast<UINT>(intervalMs));
     g_manager->panel.edit.history.clear();
@@ -383,7 +394,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         fs::create_directories(g_skinsDir, ec);
         if (ec) return 1;
         g_statePath = fs::path(g_skinsDir).parent_path() / L"state.ini";
-        if (!SeedSkins(fs::path(exe).parent_path() / L"skins", g_skinsDir))
+        if (!SeedSkins(fs::path(exe).parent_path() / L"defaults" / L"skins", g_skinsDir))
             Log("Could not install all bundled skins");
         if (!g_profile.Open(g_statePath))
             Log("Could not load state.ini. Saving disabled until a successful restart.");
@@ -457,6 +468,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         size_t i = 0;
         for (auto& pair : g_activeWidgets) {
             auto r = positions[i++];
+            pair.second->restoredAt.reset();
             if (command == SettingsPanel::Rescue || command == SettingsPanel::Back)
                 pair.second->SetBounds(r);
             else pair.second->SetPosition(r.left, r.top);

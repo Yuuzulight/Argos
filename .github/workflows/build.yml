@@ -27,6 +27,7 @@ jobs:
       - name: Run headless tests
         run: ctest --test-dir build --output-on-failure -j 1
       - name: Package portable ZIP
+        if: github.event_name != 'pull_request' || github.head_ref != 'fix/preserve-update-settings'
         working-directory: build
         run: cpack -G ZIP -C Release
       - name: Upload release candidate

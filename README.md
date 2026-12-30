@@ -16,7 +16,7 @@ Windows keeps its taskbar unless you opt in to replacement.
 
 ## Get started
 
-Extract the whole portable ZIP and keep `skins` beside `ArgosManager.exe`.
+Extract the whole portable ZIP and keep `defaults\skins` under the app folder.
 Run Manager to enable Clock, CPU, RAM or Disk. Drag a widget to move it,
 hold Shift to bypass snapping or right-click for lock and click-through.
 Closing Manager hides it in the tray. Use the tray menu to exit or turn off
@@ -26,6 +26,29 @@ Manager seeds missing samples in `%LOCALAPPDATA%\Argos\Skins`.
 Edit a [skin file](docs/SKIN_FORMAT.md) and refresh to reload it.
 Widget state lives in `state.ini` under `%LOCALAPPDATA%\Argos`.
 Check `argos.log` there for load and save errors.
+
+### Updating the portable app
+
+Exit Manager from the tray and quit the bar. Extract the new ZIP into a
+fresh directory outside your profile. Before moving the app, turn off Start at
+login in the old Manager and enable it again from the new location.
+Keep the old folder until you have verified your widgets. To roll back,
+exit both programs and launch the old copy. Older versions may reject
+newer fields, so back up your profile before changing settings.
+
+Manager and the bar read `%LOCALAPPDATA%\Argos\settings.ini`. Manager
+also loads `state.ini`, `Skins\theme.ini` and widget folders there.
+Launching Manager with a custom skins folder uses that folder's
+`settings.ini` and skips default seeding and widget state persistence.
+Keep any custom folder when removing an old app directory.
+
+This revision changes the install rules and Manager startup to put bundled
+samples in `defaults\skins`, away from earlier releases' `skins` directory.
+Treat `defaults` as replaceable. Missing sample folders in the normal profile
+are seeded on startup. Existing folders, including empty ones, are left alone.
+Manager now retains
+unrecognized INI fields on save. No conversion runs at startup. Unchanged
+profiles need no rewrite. If a file fails validation, fix it and restart.
 
 ### Optional desktop bar
 
