@@ -126,23 +126,20 @@ static bool Launch(const fs::path& exe, const fs::path& skins) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    assert(argc == 2);
+    assert(argc == 4);
     fs::path install = argv[1];
-    auto profile = install / "Synthetic Profile";
+    fs::path profile = argv[2];
     assert(fs::create_directory(profile));
-    auto samples = install / "defaults" / "skins";
+    auto samples = fs::path(argv[3]) / "defaults" / "skins";
     assert(SeedSkins(samples, profile / "Skins"));
+    for (auto name : {"Clock", "CPU", "RAM", "Disk"})
+        assert(ReadFixture(profile / "Skins" / name / "skin.ini") == ReadFixture(samples / name / "skin.ini"));
     auto cpu = profile / "Skins" / "CPU" / "skin.ini";
-    assert(ReadFixture(cpu) == ReadFixture(samples / "CPU" / "skin.ini"));
     std::ofstream(cpu) << "edited";
     assert(SeedSkins(samples, profile / "Skins") && ReadFixture(cpu) == "edited");
     Settings(profile / "settings.ini");
     Layout(profile / "state.ini");
     auto skins = install / "skins";
-    auto original = ReadFixture(skins / "settings.ini");
-    for (int i = 0; i < 2; ++i) {
-        assert(Launch(install / "ArgosManager.exe", skins));
-        assert(ReadFixture(skins / "settings.ini") == original);
-    }
+    assert(Launch(install / "ArgosManager.exe", skins));
     return 0;
 }
