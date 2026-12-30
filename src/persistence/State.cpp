@@ -1,5 +1,6 @@
 #include "persistence/State.h"
-#include "skin/IniParser.h"
+#include "persistence/IniFile.h"
+#include "persistence/IniUpdate.h"
 #include <windows.h>
 #include <charconv>
 #include <string>
@@ -36,32 +37,16 @@ bool Flag(const IniSection& section, const char* key, bool& value) {
     value = *text == "1";
     return true;
 }
-}
 
-std::optional<State> argos::LoadState(const fs::path& path) {
-    // Classify the open itself. A separate existence check can race a lock.
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        if (GetLastError() == ERROR_FILE_NOT_FOUND) return State{};
-        return std::nullopt;
-    }
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 || size.QuadPart > kMaxIniBytes) {
-        CloseHandle(file);
-        return std::nullopt;
-    }
-    std::string data(static_cast<size_t>(size.QuadPart), '\0');
-    DWORD count = 0;
-    bool ok = ReadFile(file, data.data(), static_cast<DWORD>(data.size()), &count, nullptr);
-    CloseHandle(file);
-    if (!ok || count != data.size()) return std::nullopt;
+std::optional<State> DecodeState(const std::string& data) {
+    if (data.find('\0') != data.npos) return std::nullopt;
     auto ini = ParseIni(data, kMaxWidgets);
     if (!ini.Ok()) return std::nullopt;
 
     State state;
     for (const auto& section : ini.sections) {
-        if (section.name.compare(0, 5, "Skin:") != 0 || section.entries.size() != (section.Find("Locked") ? 7 : 6))
+        if (section.name.compare(0, 5, "Skin:") != 0) continue;
+        if (!UniqueFields(section, {"Enabled", "Monitor", "X", "Y", "ClickThrough", "Topmost", "Locked"}))
             return std::nullopt;
         wchar_t name[255];
         int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, section.name.data() + 5,
@@ -78,9 +63,8 @@ std::optional<State> argos::LoadState(const fs::path& path) {
     return state;
 }
 
-bool argos::SaveState(const fs::path& path, const State& state) {
+bool EncodeState(const State& state, std::string& data) {
     if (state.size() > kMaxWidgets) return false;
-    std::string data;
     for (const auto& [name, w] : state) {
         if (!ValidName(name) || !ValidPosition(w)) return false;
         char bytes[4 * 255];
@@ -94,24 +78,41 @@ bool argos::SaveState(const fs::path& path, const State& state) {
         if (data.size() > kMaxIniBytes) return false;
     }
 
-    // Exclusive creation avoids truncating a stale file or following a link.
-    auto temp = path.wstring() + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
-    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
-    DWORD written = 0;
-    bool ok = WriteFile(file, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) &&
-              written == data.size() && FlushFileBuffers(file);
-    if (!CloseHandle(file)) ok = false;
-    if (ok && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        return true;
-    DeleteFileW(temp.c_str());
-    return false;
+    return true;
+}
+
+bool CommitState(const fs::path& path, std::optional<std::string>& baseline, const State& state) {
+    std::string data;
+    if (!EncodeState(state, data)) return false;
+    if (baseline) {
+        auto loaded = DecodeState(*baseline);
+        std::string before;
+        if (!loaded || !EncodeState(*loaded, before)) return false;
+        auto merged = UpdateIni(*baseline, before, data);
+        if (!merged) return false;
+        data = std::move(*merged);
+        if (data == *baseline) return true;
+    }
+    if (!PublishIni(path, baseline, data)) return false;
+    baseline = std::move(data);
+    return true;
+}
+}
+
+std::optional<State> argos::LoadState(const fs::path& path) {
+    std::optional<std::string> bytes;
+    if (!ReadIniFile(path, bytes)) return std::nullopt;
+    return DecodeState(bytes.value_or(""));
+}
+
+bool argos::SaveState(const fs::path& path, const State& state) {
+    std::optional<std::string> bytes;
+    return ReadIniFile(path, bytes) && CommitState(path, bytes, state);
 }
 
 bool Profile::Open(const fs::path& path) {
     m_path = path;
-    auto loaded = LoadState(path);
+    auto loaded = ReadIniFile(path, m_baseline) ? DecodeState(m_baseline.value_or("")) : std::nullopt;
     m_writable = loaded.has_value();
     m_dirty = false;
     widgets = std::move(loaded).value_or(State{});
@@ -121,7 +122,7 @@ bool Profile::Open(const fs::path& path) {
 bool Profile::SaveChanges() {
     // An incomplete startup snapshot remains unsafe even after unlock.
     if (!m_writable) return false;
-    m_dirty = !SaveState(m_path, widgets);
+    m_dirty = !CommitState(m_path, m_baseline, widgets);
     return !m_dirty;
 }
 

@@ -146,7 +146,8 @@ endforeach()
 
 foreach(skin IN ITEMS Clock CPU RAM Disk)
   configure_file(skins/${skin}/skin.ini skins/${skin}/skin.ini COPYONLY)
-  install(FILES skins/${skin}/skin.ini DESTINATION skins/${skin})
+  configure_file(skins/${skin}/skin.ini defaults/skins/${skin}/skin.ini COPYONLY)
+  install(FILES skins/${skin}/skin.ini DESTINATION defaults/skins/${skin})
 endforeach()
 set_target_properties(argos_manager PROPERTIES OUTPUT_NAME ArgosManager)
 install(TARGETS argos_manager RUNTIME DESTINATION .)
@@ -156,7 +157,22 @@ set(CPACK_PACKAGE_VENDOR "Mashiron Labs")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_FILE_NAME "Argos-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+
+add_executable(argos_upgrade_test src/persistence/UpgradeTest.cpp src/persistence/State.cpp
+    src/persistence/SeedSkins.cpp src/skin/IniParser.cpp)
+target_include_directories(argos_upgrade_test PRIVATE src)
+target_compile_options(argos_upgrade_test PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+add_dependencies(argos_upgrade_test argos_manager argos_bar)
+add_test(NAME argos_upgrade_test COMMAND ${CMAKE_COMMAND}
+    "-Dtest=$<TARGET_FILE:argos_upgrade_test>" "-Dconfig=$<CONFIG>"
+    "-Dpackage=${CPACK_PACKAGE_FILE_NAME}" "-Dbinaries=$<TARGET_FILE_DIR:argos_manager>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/UpgradeTest.cmake")
+set_tests_properties(argos_upgrade_test PROPERTIES RUN_SERIAL TRUE TIMEOUT 100)
+
+# CPack can change CPACK_PACKAGE_FILE_NAME to the source package stem.
+# Register the binary ZIP check above before including it.
 include(CPack)
+
 function(argos_logic_test name source)
   add_executable(${name} ${source} ${ARGN})
   target_include_directories(${name} PRIVATE src)

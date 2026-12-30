@@ -30,6 +30,7 @@ public:
 
 private:
     std::filesystem::path m_path;
+    std::optional<std::string> m_baseline;
     bool m_writable = false;
     bool m_dirty = false;
 };
