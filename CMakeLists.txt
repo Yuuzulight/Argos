@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
-project(Argos VERSION 1.2.0 LANGUAGES CXX)
+project(Argos VERSION 1.3.0 LANGUAGES CXX)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/app.manifest" argos_manifest)
+string(FIND "${argos_manifest}" "version=\"${PROJECT_VERSION}.0\"" version_position)
+if(version_position EQUAL -1)
+  message(FATAL_ERROR "app.manifest must match the project version")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/argos-version.txt" "${PROJECT_VERSION}")
 
 # Ship a self-contained executable in the portable archive.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -161,6 +167,7 @@ set(CPACK_PACKAGE_FILE_NAME "Argos-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMA
 add_executable(argos_upgrade_test src/persistence/UpgradeTest.cpp src/persistence/State.cpp
     src/persistence/SeedSkins.cpp src/skin/IniParser.cpp)
 target_include_directories(argos_upgrade_test PRIVATE src)
+target_link_libraries(argos_upgrade_test PRIVATE shell32 ole32 uuid)
 target_compile_options(argos_upgrade_test PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
 add_dependencies(argos_upgrade_test argos_manager argos_bar)
 add_test(NAME argos_upgrade_test COMMAND ${CMAKE_COMMAND}

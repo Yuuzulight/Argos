@@ -4,6 +4,8 @@
 #include "persistence/SeedSkins.h"
 #include <cassert>
 #include <fstream>
+#include <iostream>
+#include <shlobj.h>
 
 namespace fs = std::filesystem;
 using namespace argos;
@@ -87,10 +89,14 @@ static void Layout(const fs::path& path) {
     assert(!p.SaveOnExit(true) && ReadFixture(path) == "[broken");
 }
 
-// Use the installed Manager's custom-directory mode. No default profile,
-// startup registration, or user files are involved.
-static bool Launch(const fs::path& exe, const fs::path& skins) {
-    auto command = L"\"" + exe.wstring() + L"\" \"" + skins.wstring() + L"\"";
+enum class Startup { Custom, Fresh, Edit, Bar };
+
+static bool Launch(const fs::path& install, Startup mode) {
+    bool bar = mode == Startup::Bar;
+    auto exe = install / (bar ? L"argos_bar.exe" : L"ArgosManager.exe");
+    auto command = L"\"" + exe.wstring() + L"\"";
+    if (mode == Startup::Custom) command += L" \"" + (install / "skins").wstring() + L"\"";
+    if (bar) command += L" --solid --normal";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION child{};
@@ -100,20 +106,29 @@ static bool Launch(const fs::path& exe, const fs::path& skins) {
     for (int i = 0; i < 100 && !ok; ++i) {
         Sleep(50);
         HWND window = nullptr;
-        while ((window = FindWindowExW(nullptr, window, L"ArgosD2DWindowClass", nullptr))) {
+        while ((window = FindWindowExW(nullptr, window, bar ? L"ArgosPills" : L"ArgosD2DWindowClass", nullptr))) {
             DWORD pid = 0;
             GetWindowThreadProcessId(window, &pid);
             if (pid != child.dwProcessId || !IsWindowVisible(window)) continue;
+            if (bar) {
+                ok = WaitForSingleObject(child.hProcess, 500) == WAIT_TIMEOUT &&
+                     PostMessageW(window, WM_CLOSE, 0, 0);
+                break;
+            }
             // SettingsPanel's theme selector and Apply button.
             HWND theme = GetDlgItem(window, 101), apply = GetDlgItem(window, 111);
-            if (theme && apply && IsWindowEnabled(apply) && SendMessageW(theme, CB_GETCURSEL, 0, 0) == 2) {
-                SendMessageW(apply, BM_CLICK, 0, 0);
+            if (theme && apply && IsWindowEnabled(apply) && SendMessageW(theme, CB_GETCURSEL, 0, 0) == (mode == Startup::Fresh ? 0 : 2)) {
+                if (mode == Startup::Edit) {
+                    if (SendMessageW(theme, CB_SETCURSEL, 1, 0) != 1) break;
+                    SendMessageW(window, WM_COMMAND, MAKEWPARAM(101, CBN_SELCHANGE), LPARAM(theme));
+                }
+                SendMessageW(window, WM_COMMAND, MAKEWPARAM(111, BN_CLICKED), LPARAM(apply));
                 ok = IsWindowEnabled(apply);
             }
             break;
         }
     }
-    PostThreadMessageW(child.dwThreadId, WM_QUIT, 0, 0);
+    if (!bar) PostThreadMessageW(child.dwThreadId, WM_QUIT, 0, 0);
     if (WaitForSingleObject(child.hProcess, 3000) != WAIT_OBJECT_0) {
         TerminateProcess(child.hProcess, 1);
         ok = false;
@@ -125,8 +140,63 @@ static bool Launch(const fs::path& exe, const fs::path& skins) {
     return ok && !exitCode;
 }
 
+// Only an ephemeral GitHub-hosted runner can opt into real known-folder
+// lookup. Refuse to use any existing profile. Local CTest stays in custom mode.
+static void HostedSmoke(const fs::path& install) {
+    char flag[32]{};
+    DWORD requested = GetEnvironmentVariableA("ARGOS_HOSTED_SMOKE", flag, sizeof(flag));
+    if (!requested) return;
+    assert(requested == 13 && std::string(flag) == "github-hosted");
+    assert(GetEnvironmentVariableA("GITHUB_ACTIONS", flag, sizeof(flag)) == 4 && std::string(flag) == "true");
+    PWSTR path{};
+    assert(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)));
+    fs::path local(path);
+    CoTaskMemFree(path);
+    auto profile = local / "Argos";
+    assert(fs::create_directory(profile));
+    auto skins = profile / "Skins";
+    auto settings = profile / "settings.ini";
+    std::cout << "Launching packaged Manager in new hosted LocalAppData profile" << std::endl;
+    assert(Launch(install, Startup::Fresh));
+    ManagerV2Model model;
+    assert(model.load(settings) && model.live().theme == 0 && model.live().games.size() == 2);
+    for (auto name : {"Clock", "CPU", "RAM", "Disk"})
+        assert(ReadFixture(skins / name / "skin.ini") == ReadFixture(install / "defaults" / "skins" / name / "skin.ini"));
+
+    auto fixtures = install / "skins";
+    auto state = ReadFixture(fixtures / "state.ini");
+    auto expected = ReadFixture(fixtures / "settings.ini");
+    auto clock = skins / "Clock" / "skin.ini";
+    auto customized = ReadFixture(clock) + "\n; user customization\n";
+    std::ofstream(clock, std::ios::binary) << customized;
+    std::ofstream(settings, std::ios::binary) << expected;
+    std::ofstream(profile / "state.ini", std::ios::binary) << state;
+    assert(fs::copy_file(fixtures / "theme.ini", skins / "theme.ini"));
+    std::cout << "Applying theme in populated hosted profile" << std::endl;
+    assert(Launch(install, Startup::Edit));
+    expected.replace(expected.find("Theme=2"), 7, "Theme=1");
+    auto verify = [&] {
+        assert(ReadFixture(settings) == expected);
+        assert(ReadFixture(profile / "state.ini") == state && ReadFixture(clock) == customized);
+        assert(ReadFixture(skins / "theme.ini") == ReadFixture(fixtures / "theme.ini"));
+    };
+    verify();
+    std::cout << "Hosted default Manager startup, sample seeding and theme Apply passed" << std::endl;
+    if (GetShellWindow() && FindWindowW(L"Shell_TrayWnd", nullptr)) {
+        assert(fs::create_directory(local / "MashironLabs"));
+        assert(model.load(settings) && !model.live().replaceTaskbar);
+        assert(Launch(install, Startup::Bar));
+        verify();
+        assert(fs::is_directory(local / "MashironLabs" / "Argos" / "status"));
+        std::cout << "Hosted bar started and closed with profile intact" << std::endl;
+    } else {
+        std::cout << "Bar launch skipped because the runner has no Explorer shell" << std::endl;
+    }
+    // The disposable VM owns the synthetic profile until teardown.
+}
+
 int wmain(int argc, wchar_t** argv) {
-    assert(argc == 4);
+    assert(argc == 5);
     fs::path install = argv[1];
     fs::path profile = argv[2];
     assert(fs::create_directory(profile));
@@ -139,7 +209,7 @@ int wmain(int argc, wchar_t** argv) {
     assert(SeedSkins(samples, profile / "Skins") && ReadFixture(cpu) == "edited");
     Settings(profile / "settings.ini");
     Layout(profile / "state.ini");
-    auto skins = install / "skins";
-    assert(Launch(install / "ArgosManager.exe", skins));
+    assert(Launch(install, Startup::Custom));
+    if (std::wstring(argv[4]) == L"2") HostedSmoke(install);
     return 0;
 }

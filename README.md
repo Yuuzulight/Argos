@@ -1,6 +1,6 @@
 # Argos
 
-**Windows 10 / 11** &nbsp; / &nbsp; C++17 + Direct2D &nbsp; / &nbsp; [v1.2.0 release notes](CHANGELOG.md#v120) &nbsp; / &nbsp; [Skin format](docs/SKIN_FORMAT.md) &nbsp; / &nbsp; [Mashiron-1.0](LICENSE)
+**Windows 10 / 11** &nbsp; / &nbsp; C++17 + Direct2D &nbsp; / &nbsp; [v1.3.0 candidate notes](CHANGELOG.md#v130-candidate) &nbsp; / &nbsp; [Skin format](docs/SKIN_FORMAT.md) &nbsp; / &nbsp; [Mashiron-1.0](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/argos-architecture-dark.svg">
@@ -12,7 +12,7 @@ Argos adds desktop widgets and an optional top bar to Windows. Use Manager
 to choose skins, import `.argos` packs or match your wallpaper with Chroma.
 Windows keeps its taskbar unless you opt in to replacement.
 
-[Published v1.1.0](https://github.com/Yuuzulight/Argos/releases/tag/v1.1.0) · The v1.2 features below describe main.
+[Published v1.2.0](https://github.com/Yuuzulight/Argos/releases/tag/v1.2.0) · This branch is a v1.3.0 candidate.
 
 ## Get started
 
@@ -142,7 +142,10 @@ and reported all 20 passing. These runs do not establish live Windows
 notification access or taskbar recovery on your machine.
 
 Run `cpack -G ZIP -C Release` from the build directory for a local package.
-Manual runs and the `v1.2.0` tag also upload the ZIP as an Actions artifact for review.
+Only a tag matching the project version (currently `v1.3.0`) can upload an
+Actions artifact. Branch and manual branch builds test the portable ZIP locally
+on the runner. CI checks the tested ZIP hash again before upload and after
+downloading the artifact. This workflow does not publish GitHub releases.
 
 ## License
 
