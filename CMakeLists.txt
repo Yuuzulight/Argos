@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
-project(Argos VERSION 1.2.0 LANGUAGES CXX)
+project(Argos VERSION 1.3.0 LANGUAGES CXX)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/app.manifest" argos_manifest)
+string(FIND "${argos_manifest}" "version=\"${PROJECT_VERSION}.0\"" version_position)
+if(version_position EQUAL -1)
+  message(FATAL_ERROR "app.manifest must match the project version")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/argos-version.txt" "${PROJECT_VERSION}")
 
 # Ship a self-contained executable in the portable archive.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -146,7 +152,8 @@ endforeach()
 
 foreach(skin IN ITEMS Clock CPU RAM Disk)
   configure_file(skins/${skin}/skin.ini skins/${skin}/skin.ini COPYONLY)
-  install(FILES skins/${skin}/skin.ini DESTINATION skins/${skin})
+  configure_file(skins/${skin}/skin.ini defaults/skins/${skin}/skin.ini COPYONLY)
+  install(FILES skins/${skin}/skin.ini DESTINATION defaults/skins/${skin})
 endforeach()
 set_target_properties(argos_manager PROPERTIES OUTPUT_NAME ArgosManager)
 install(TARGETS argos_manager RUNTIME DESTINATION .)
@@ -156,13 +163,30 @@ set(CPACK_PACKAGE_VENDOR "Mashiron Labs")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_FILE_NAME "Argos-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+
+add_executable(argos_upgrade_test src/persistence/UpgradeTest.cpp src/persistence/State.cpp
+    src/persistence/SeedSkins.cpp src/skin/IniParser.cpp)
+target_include_directories(argos_upgrade_test PRIVATE src)
+target_link_libraries(argos_upgrade_test PRIVATE shell32 ole32 uuid)
+target_compile_options(argos_upgrade_test PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+add_dependencies(argos_upgrade_test argos_manager argos_bar)
+add_test(NAME argos_upgrade_test COMMAND ${CMAKE_COMMAND}
+    "-Dtest=$<TARGET_FILE:argos_upgrade_test>" "-Dconfig=$<CONFIG>"
+    "-Dpackage=${CPACK_PACKAGE_FILE_NAME}" "-Dbinaries=$<TARGET_FILE_DIR:argos_manager>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/UpgradeTest.cmake")
+set_tests_properties(argos_upgrade_test PROPERTIES RUN_SERIAL TRUE TIMEOUT 100)
+
+# CPack can change CPACK_PACKAGE_FILE_NAME to the source package stem.
+# Register the binary ZIP check above before including it.
 include(CPack)
+
 function(argos_logic_test name source)
   add_executable(${name} ${source} ${ARGN})
   target_include_directories(${name} PRIVATE src)
   target_compile_options(${name} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
+argos_logic_test(argos_ini_update_test src/persistence/IniUpdateTest.cpp src/skin/IniParser.cpp)
 argos_logic_test(argos_drawers_test src/drawers/DrawersTest.cpp)
 argos_logic_test(argos_manager_v2_test src/manager/ManagerV2Test.cpp src/skin/IniParser.cpp)
 argos_logic_test(argos_pack_test src/packs/ThemePackTest.cpp src/skin/IniParser.cpp)
@@ -177,3 +201,7 @@ target_link_libraries(argos_tiling_test PRIVATE argos_skin)
 argos_logic_test(argos_shell_test src/appbar/ShellTest.cpp)
 argos_logic_test(argos_recovery_test src/appbar/RecoveryTest.cpp)
 argos_logic_test(argos_transient_test src/TransientTest.cpp)
+target_sources(argos_bar PRIVATE src/appbar/Mixer.cpp)
+target_link_libraries(argos_bar PRIVATE comctl32 uuid uiautomationcore oleaut32)
+argos_logic_test(argos_controls_test src/appbar/ControlsTest.cpp src/measures/Desktop.cpp)
+target_link_libraries(argos_controls_test PRIVATE argos_engine comctl32 shell32 ole32 uuid advapi32 uiautomationcore oleaut32)

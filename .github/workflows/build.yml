@@ -3,7 +3,7 @@ name: Windows build and portable release
 on:
   push:
     branches: [main]
-    tags: ["v1.2.0"]
+    tags: ["v*"]
   workflow_dispatch:
   pull_request:
 
@@ -24,16 +24,37 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build -j 2
-      - name: Run headless tests
-        run: ctest --test-dir build --output-on-failure -j 1
       - name: Package portable ZIP
         working-directory: build
         run: cpack -G ZIP -C Release
-      - name: Upload release candidate
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.2.0'
+      - name: Test portable update before upload
+        env:
+          ARGOS_HOSTED_SMOKE: ${{ runner.environment }}
+          ARGOS_TEST_PACKAGE_DIR: ${{ github.workspace }}/build
+        run: |
+          if ($env:ARGOS_HOSTED_SMOKE -ne 'github-hosted') { throw 'Requires disposable GitHub-hosted runner' }
+          ctest --test-dir build --no-tests=error -V -R '^argos_upgrade_test$'
+      - name: Run remaining tests
+        run: ctest --test-dir build --output-on-failure -j 1 -E '^argos_upgrade_test$'
+      - name: Verify version, tag and tested ZIP
+        id: portable
+        run: cmake -Dbuild=build -Ddir=build -P .github/VerifyPortable.cmake
+      - name: Upload verified candidate on matching tag
+        if: github.ref_type == 'tag' && github.ref == steps.portable.outputs.tag
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: Argos-portable-x64
-          path: build/Argos-*.zip
+          path: |
+            build/${{ steps.portable.outputs.archive }}
+            build/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
+      - name: Retrieve candidate for comparison
+        if: github.ref_type == 'tag' && github.ref == steps.portable.outputs.tag
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: Argos-portable-x64
+          path: retrieved
+      - name: Verify downloaded ZIP against original test receipt
+        if: github.ref_type == 'tag' && github.ref == steps.portable.outputs.tag
+        run: cmake -Dbuild=build -Ddir=retrieved -Ddownloaded=ON -P .github/VerifyPortable.cmake

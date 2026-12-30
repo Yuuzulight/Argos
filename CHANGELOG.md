@@ -1,5 +1,11 @@
 # Argos changelog
 
+## v1.3.0 candidate
+
+- Adds [local status and Quick Settings](docs/BAR_CONTROLS.md).
+- Protects custom skins and preserves unknown profile fields on updates.
+- Requires the portable ZIP upgrade checks from #28 before release.
+
 ## v1.2.0
 
 - **Window and app switcher.** Press Alt+Space or click Search to find
