@@ -1,4 +1,6 @@
 #include "Desktop.h"
+#include "appbar/BarSampling.h"
+#include <array>
 #include "FocusHooks.h"
 #include <cassert>
 #ifdef NDEBUG
@@ -35,7 +37,42 @@ static void testHooks() {
             assert(removed.size() == (failure == EVENT_SYSTEM_FOREGROUND ? 0 : 1));
     }
 }
+static void testBarVolumeVisibility() {
+    int reads = 0, otherReads = 0;
+    std::optional<Volume> device = Volume{42, false};
+    std::vector<Sound> actions;
+    AudioVolumeMeasure audio([&] { ++reads; return device; }, [&](Sound action) {
+        actions.push_back(action);
+        return true;
+    });
+    BatteryMeasure battery([&] { ++otherReads; return std::optional<Battery>{{75, false, true}}; });
+    std::array<Measure *, 5> sources{nullptr, nullptr, nullptr, &audio, &battery};
+    auto tick = [&](int space, bool shown = true) {
+        barSampling::updateOthers(sources);
+        return barSampling::volumeLabel(audio, shown, space, [](const Text &s) { return int(s.size()); });
+    };
+    assert(tick(4).empty() && reads == 0);
+    for (int i = 0; i < 10; ++i)
+        assert(tick(4).empty());
+    assert(reads == 0 && otherReads == 11);
+    assert(tick(12) == L"42%" && reads == 1);
+    device = Volume{100, true};
+    assert(tick(5) == L"Muted" && reads == 2);
+    for (int i = 0; i < 10; ++i)
+        assert(tick(4).empty());
+    assert(tick(12, false).empty() && reads == 2 && otherReads == 24);
+    device = Volume{17, false};
+    assert(tick(12) == L"17%" && reads == 3);
+    assert(tick(0).empty() && reads == 3 && otherReads == 26);
+    assert(audio.control(Sound::Up) && audio.control(Sound::Down) && audio.control(Sound::ToggleMute));
+    assert((actions == std::vector<Sound>{Sound::Up, Sound::Down, Sound::ToggleMute}));
+    device.reset();
+    assert(tick(5) == L"N/A" && reads == 4);
+    device = Volume{44, false};
+    assert(tick(5) == L"44%" && reads == 5);
+}
 int main() {
+    testBarVolumeVisibility();
     testHooks();
     bool offline = true;
     WorkspaceMeasure w([&]() -> std::optional<Workspace> {

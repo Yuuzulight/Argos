@@ -316,6 +316,11 @@ class Popup
     }
 
   public:
+    void dismiss() {
+        if (hwnd && IsWindowVisible(hwnd)) {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
     Media &media = data.media;
     void publish(const LiveData &next, int preset, bool gaming) {
         if (!motion.open) return;
